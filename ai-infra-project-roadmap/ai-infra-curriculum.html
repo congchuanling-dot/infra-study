@@ -381,11 +381,13 @@
       <a href="#m0">M0 · 环境体检</a>
       <a href="#m1">M1 · 从零训练 tiny GPT</a>
       <a href="#arch">专题 TR · Transformer 架构</a>
+      <a href="#modern">专题 MD · 现代模型结构差异</a>
       <a href="#m2">M2 · 数据与分词</a>
       <a href="#data">专题 D · 数据工程</a>
       <a href="#m3">M3 · LoRA / QLoRA 微调</a>
       <a href="#eval">专题 E · 评测体系</a>
       <a href="#m4">M4 · 推理服务与基线</a>
+      <a href="#engine">专题 EN · 推理引擎内部机制</a>
       <a href="#m5">M5 · GPU 算子入门</a>
       <a href="#ops">算子专项 O1–O9</a>
       <a href="#qg1">算子 · 量化 GEMM</a>
@@ -1111,6 +1113,337 @@ print("长度 8 与长度 4 的前 4 个位置 RoPE 是否一致:",
         </ol>
         <p><strong>但另外两种没死：</strong>检索和重排还在大量用 encoder-only（便宜、快、向量质量好）；翻译和语音转写仍有很多 encoder-decoder 方案。</p>
         <div class="callout"><h4>和你主线的连接</h4><p>M4 部署的 Qwen 是 decoder-only，所以 KV Cache、prefix cache、TTFT/TPOT 这些概念都成立。如果你以后要部署 BERT 类模型做检索，指标会完全不同——没有 TTFT/TPOT，看的是吞吐和单条延迟。这就是"架构决定服务形态"。</p></div>
+      </section>
+
+      <!-- ===================== 专题 MD：现代模型结构差异 ===================== -->
+      <section id="modern">
+        <div class="module-head">
+          <span class="module-tag">专题 MD1–MD5 · 接在 TR 之后</span>
+          <h2>现代模型结构差异：从 GPT-2 到 Qwen2.5 / LLaMA / Mistral / DeepSeek</h2>
+          <p>面试高频送分题："Qwen2.5 和 GPT-2 结构差在哪？"答案集中在五个部件：归一化从 LayerNorm 换成 RMSNorm、位置编码从可学习绝对位置换成 RoPE、注意力从 MHA 换成 GQA/MQA、FFN 从 GELU 换成 SwiGLU，DeepSeek 再用 MLA 把 KV Cache 压成低秩向量。这一节逐个手写验证，并学会直接读 <code>AutoConfig</code> 做模型体检。</p>
+        </div>
+
+        <div class="table-wrap"><table>
+          <thead><tr><th>部件</th><th>GPT-2（2019）</th><th>Qwen2.5 / LLaMA / Mistral 系</th><th>改它的收益</th></tr></thead>
+          <tbody>
+            <tr><td>归一化</td><td>LayerNorm</td><td>RMSNorm（Pre-Norm）</td><td>少一次减均值归约，更省算且训练稳定</td></tr>
+            <tr><td>位置编码</td><td>可学习绝对位置</td><td>RoPE（旋转位置编码）</td><td>零参数、天然表达相对位置、可做长度外推</td></tr>
+            <tr><td>注意力</td><td>MHA（每个 Q 头一组 KV）</td><td>GQA（多个 Q 头共享一组 KV）</td><td>KV Cache 成倍缩小，长上下文/高并发更省显存</td></tr>
+            <tr><td>FFN</td><td>GELU MLP（2 个矩阵，4d）</td><td>SwiGLU（3 个矩阵，≈8/3·d）</td><td>同样参数量下表达更强，门控控制信息流</td></tr>
+            <tr><td>KV 压缩（进阶）</td><td>—</td><td>DeepSeek MLA：低秩 latent 缓存</td><td>不共享头也能把 KV Cache 压缩数十倍</td></tr>
+          </tbody>
+        </table></div>
+
+        <h3 id="md1">MD1 · RMSNorm vs LayerNorm：到底去掉了什么</h3>
+        <p><strong>目标：</strong>手写两种归一化，验证"RMSNorm 只做缩放、不减均值"，并说清为什么现代 LLM 几乎都用它。</p>
+        <div class="kp">
+<div class="kp-head"><span>结构 · 代码 1</span><span>知识点</span></div>
+<div class="kp-row"><span class="kp-k">代码</span><span class="kp-v">LayerNorm · RMSNorm · 均方根 · eps · 平移不变性</span></div>
+<div class="kp-row"><span class="kp-k">训练</span><span class="kp-v">Pre-Norm 残差 · 归一化位置 · 数值稳定</span></div>
+<div class="kp-row"><span class="kp-k">部署</span><span class="kp-v">归一化算子 · RMSNorm kernel</span></div>
+</div>
+<pre><code>import torch
+import torch.nn as nn
+
+torch.manual_seed(0)
+x = torch.randn(2, 4, 16) + 3.0        # 均值明显不为 0，方便观察"减不减均值"
+
+
+def layer_norm(x, w, b, eps=1e-5):
+    mu = x.mean(-1, keepdim=True)
+    var = x.var(-1, unbiased=False, keepdim=True)
+    return (x - mu) / torch.sqrt(var + eps) * w + b
+
+
+def rms_norm(x, w, eps=1e-6):
+    rms = torch.sqrt(x.pow(2).mean(-1, keepdim=True) + eps)
+    return x / rms * w                      # 不减均值，也没有 bias
+
+
+d = x.size(-1)
+w = torch.ones(d)
+b = torch.zeros(d)
+ln = layer_norm(x, w, b)
+rn = rms_norm(x, w)
+
+print("LayerNorm 每行均值绝对值最大:", ln.mean(-1).abs().max().item())
+print("RMSNorm   每行均值绝对值最大:", rn.mean(-1).abs().max().item())
+
+x_shift = x + 10.0                          # 整体平移
+print("平移后 LayerNorm 最大变化:",
+      (layer_norm(x_shift, w, b) - ln).abs().max().item())
+print("平移后 RMSNorm   最大变化:",
+      (rms_norm(x_shift, w) - rn).abs().max().item())
+
+# 与 PyTorch 2.4+ 的 nn.RMSNorm 对拍
+try:
+    ref = nn.RMSNorm(d, eps=1e-6)(x)
+    print("与 nn.RMSNorm 是否一致:", torch.allclose(rn, ref, atol=1e-5))
+except AttributeError:
+    print("当前 PyTorch 没有 nn.RMSNorm，跳过对拍")
+
+# 参数对比：LayerNorm 有 weight + bias，RMSNorm 只有 weight
+print("LayerNorm 参数量:", 2 * d)
+print("RMSNorm   参数量:", d)</code></pre>
+        <div class="expect"><strong>预期：</strong>LayerNorm 输出每行均值≈0；RMSNorm 每行均值明显不为 0（保留了原始偏移）。整体平移后 LayerNorm 输出不变（严格平移不变），RMSNorm 会变（它只对整体缩放不变）。参数量 LayerNorm 为 2d，RMSNorm 为 d。<br><strong>和 M5 的连接：</strong>RMSNorm 的 kernel 就是一次平方和归约 + <code>rsqrt</code> + 逐元素乘 weight，没有减均值那一步，所以 M5 手写 Triton/CUDA RMSNorm 才那么直接。<br><strong>Qwen/LLaMA 的用法：</strong>Pre-Norm 残差 <code>x + sublayer(norm(x))</code>，<code>rms_norm_eps</code> 多数是 <code>1e-6</code>，以实际 config 为准。</div>
+
+        <h3 id="md2">MD2 · SwiGLU FFN：为什么变成三个矩阵</h3>
+        <p><strong>目标：</strong>手写 SwiGLU 并算清参数账，理解"中间维度为什么按 8/3·d 取，而不是 4d"。</p>
+        <div class="kp">
+<div class="kp-head"><span>结构 · 代码 2</span><span>知识点</span></div>
+<div class="kp-row"><span class="kp-k">代码</span><span class="kp-v">SiLU · 门控 · 逐元素乘 · MLP · 参数统计</span></div>
+<div class="kp-row"><span class="kp-k">训练</span><span class="kp-v">SwiGLU FFN · 中间维度 · 参数分配</span></div>
+<div class="kp-row"><span class="kp-k">部署</span><span class="kp-v">FFN 融合 · gate/up 合并投影</span></div>
+</div>
+<pre><code>import torch
+import torch.nn as nn
+import torch.nn.functional as F
+
+
+class GeluMLP(nn.Module):
+    """GPT-2 式：2 个矩阵，中间维度 4d。"""
+    def __init__(self, d, mult=4):
+        super().__init__()
+        self.fc1 = nn.Linear(d, mult * d, bias=False)
+        self.fc2 = nn.Linear(mult * d, d, bias=False)
+
+    def forward(self, x):
+        return self.fc2(F.gelu(self.fc1(x)))
+
+
+class SwiGLU(nn.Module):
+    """LLaMA/Qwen 式：3 个矩阵，gate 与 up 并行，SiLU 做门控。"""
+    def __init__(self, d, d_ff):
+        super().__init__()
+        self.gate_proj = nn.Linear(d, d_ff, bias=False)
+        self.up_proj = nn.Linear(d, d_ff, bias=False)
+        self.down_proj = nn.Linear(d_ff, d, bias=False)
+
+    def forward(self, x):
+        return self.down_proj(F.silu(self.gate_proj(x)) * self.up_proj(x))
+
+
+def n_params(m):
+    return sum(p.numel() for p in m.parameters())
+
+
+for d in [4096, 896]:
+    # SwiGLU 按 8/3 原则取中间维度，再向上对齐到 256 的倍数
+    d_ff = int(8 * d / 3)
+    d_ff = (d_ff + 255) // 256 * 256
+    g = GeluMLP(d)
+    s = SwiGLU(d, d_ff)
+    print(f"d={d}: GeluMLP(4d)={n_params(g):,}  SwiGLU(d_ff={d_ff})={n_params(s):,}  "
+          f"比值={n_params(s)/n_params(g):.2f}")
+    print("  输出形状:", tuple(s(torch.randn(2, 8, d)).shape))
+
+# 真实配置长什么样：Qwen2.5-0.5B
+from transformers import AutoConfig
+cfg = AutoConfig.from_pretrained("Qwen/Qwen2.5-0.5B-Instruct")
+print("hidden_size:", cfg.hidden_size, "| intermediate_size:", cfg.intermediate_size,
+      "| hidden_act:", cfg.hidden_act, "| layers:", cfg.num_hidden_layers)</code></pre>
+        <div class="expect"><strong>预期：</strong>d=4096 时按 8/3 对齐得到 d_ff=11008——正是 LLaMA-7B 的配置；SwiGLU 有 3 个矩阵但中间维度只有 8/3·d，所以总参数量与 2 矩阵 × 4d 的 GELU MLP 基本持平（比值≈1.0）。<br><strong>关键点：</strong>门的引入让网络可以"按输入动态缩放信息"，表达力更强，而不是靠堆参数。小模型不一定严格按 8/3 取（比如 Qwen2.5-0.5B 的 <code>intermediate_size</code> 以 config 实际值为准，通常是 256 的倍数）。<br><strong>部署视角：</strong><code>gate_proj</code> 和 <code>up_proj</code> 输入相同，推理框架常把它们合并成一次 GEMM，再切分输出做 SiLU 门控，所以二者权重经常打包存放。</div>
+
+        <h3 id="md3">MD3 · GQA / MQA：手写 repeat_kv 并与 MHA 对拍</h3>
+        <p><strong>目标：</strong>实现 GQA 的 KV 头复制，证明"只存少量 KV 头、计算时复制"等价于完整 MHA，并算清 KV Cache 每 token 省了多少。</p>
+        <div class="kp">
+<div class="kp-head"><span>结构 · 代码 3</span><span>知识点</span></div>
+<div class="kp-row"><span class="kp-k">代码</span><span class="kp-v">repeat_kv · expand/reshape · 等价性验证 · MQA 特例</span></div>
+<div class="kp-row"><span class="kp-k">训练</span><span class="kp-v">MHA · GQA · MQA · 头数整除约束</span></div>
+<div class="kp-row"><span class="kp-k">部署</span><span class="kp-v">KV Cache 显存 · 并发容量 · head_dim</span></div>
+</div>
+<pre><code>import math
+import torch
+import torch.nn.functional as F
+
+torch.manual_seed(0)
+B, T, n_head, n_kv, hd = 1, 8, 14, 2, 64   # Qwen2.5-0.5B: 14 个 Q 头、2 个 KV 头
+d_model = n_head * hd
+
+x = torch.randn(B, T, d_model)
+q = x.view(B, T, n_head, hd).transpose(1, 2)          # (B, 14, T, 64)
+k = torch.randn(B, T, n_kv, hd).transpose(1, 2)       # (B, 2, T, 64)
+v = torch.randn(B, T, n_kv, hd).transpose(1, 2)
+
+
+def repeat_kv(t, n_rep):
+    """把每个 KV 头重复 n_rep 次，顺序与 Q 的分组对齐。"""
+    if n_rep == 1:
+        return t
+    B, n_kv, T, hd = t.shape
+    return (t[:, :, None, :, :]
+            .expand(B, n_kv, n_rep, T, hd)
+            .reshape(B, n_kv * n_rep, T, hd))
+
+
+def attn(q, k, v, causal=True):
+    scores = q @ k.transpose(-2, -1) / math.sqrt(hd)   # (B, n_head, T, T)
+    if causal:
+        mask = torch.triu(torch.ones(T, T, dtype=torch.bool), 1)
+        scores = scores.masked_fill(mask, float("-inf"))
+    return F.softmax(scores, dim=-1) @ v
+
+
+n_rep = n_head // n_kv
+out_gqa = attn(q, repeat_kv(k, n_rep), repeat_kv(v, n_rep))
+
+# 另一种写法对拍：repeat_interleave 按头顺序复制
+out_ref = attn(q, k.repeat_interleave(n_rep, dim=1), v.repeat_interleave(n_rep, dim=1))
+print("两种 repeat 写法结果一致:", torch.allclose(out_gqa, out_ref, atol=1e-6))
+print("GQA group size:", n_rep, "| MQA 等于 n_kv=1，group size =", n_head)
+print("输出形状:", tuple(out_gqa.shape))
+
+# KV Cache 每 token、每层的显存对比（BF16 = 2 字节）
+for name, kv in [("MHA(14)", 14), ("GQA(2)", 2), ("MQA(1)", 1)]:
+    elems = 2 * kv * hd                 # K 和 V 各一份
+    print(f"{name:8s} {elems:5d} 元素 = {elems * 2 / 1024:.2f} KB / token / 层")</code></pre>
+        <div class="expect"><strong>预期：</strong>两种 repeat 写法输出完全一致；GQA 的输出形状仍是 (1, 14, 8, 64)，和 MHA 一样。<br><strong>显存账：</strong>head_dim=64、BF16 下，MHA(14) 每层每 token 3.50 KB，GQA(2) 是 0.50 KB（省 7 倍），MQA(1) 是 0.25 KB（省 14 倍）。乘以 Qwen2.5-0.5B 的 24 层，GQA 每 token 共约 12 KB，而 MHA 需要约 84 KB。<br><strong>约束：</strong><code>n_head % n_kv == 0</code>，每个 KV 头服务连续的 <code>n_rep</code> 个 Q 头。<br><strong>面试话术：</strong>GQA 是用少量质量损失换大幅 KV 显存下降；MQA 更激进（只 1 组 KV），质量掉得更多，所以主流选择是 GQA。</div>
+
+        <h3 id="md4">MD4 · 读真实 config 做体检：Qwen2.5 vs GPT-2</h3>
+        <p><strong>目标：</strong>不靠背，直接加载两个模型的 <code>AutoConfig</code>，把结构差异和 KV Cache 账自动算出来。以后拿到任何 Hugging Face 模型，这段代码都能直接用。</p>
+        <div class="kp">
+<div class="kp-head"><span>结构 · 代码 4</span><span>知识点</span></div>
+<div class="kp-row"><span class="kp-k">代码</span><span class="kp-v">AutoConfig · getattr · 字段映射 · 显存公式</span></div>
+<div class="kp-row"><span class="kp-k">训练</span><span class="kp-v">结构超参 · 参数量估算 · 绑定词嵌入</span></div>
+<div class="kp-row"><span class="kp-k">部署</span><span class="kp-v">KV Cache 预算 · 并发估算</span></div>
+</div>
+<pre><code>from transformers import AutoConfig
+
+MODELS = {
+    "gpt2": "gpt2",
+    "qwen2.5-0.5b": "Qwen/Qwen2.5-0.5B-Instruct",
+}
+
+
+def inspect(name, model_id):
+    cfg = AutoConfig.from_pretrained(model_id)
+    if hasattr(cfg, "n_embd"):                      # GPT-2 风格字段名
+        d = cfg.n_embd
+        n_head = cfg.n_head
+        n_kv = n_head                               # GPT-2 没有 GQA
+        n_layer = cfg.n_layer
+        hd = d // n_head
+        norm, pos, act = "LayerNorm", "learned absolute", "gelu"
+    else:                                           # Qwen2 / LLaMA 风格字段名
+        d = cfg.hidden_size
+        n_head = cfg.num_attention_heads
+        n_kv = getattr(cfg, "num_key_value_heads", n_head)
+        n_layer = cfg.num_hidden_layers
+        hd = getattr(cfg, "head_dim", None) or d // n_head
+        norm = "RMSNorm"
+        pos = "RoPE"
+        act = getattr(cfg, "hidden_act", "silu")
+
+    # KV Cache 字节数：2(K/V) × 层数 × kv_head 数 × head_dim × 2 字节(BF16)
+    kv_per_token = 2 * n_layer * n_kv * hd * 2
+    print(f"\n[{name}] {model_id}")
+    print("  hidden:", d, "| heads:", n_head, "| kv_heads:", n_kv,
+          "| head_dim:", hd, "| layers:", n_layer)
+    print("  norm:", norm, "| pos:", pos, "| act:", act,
+          "| tied_emb:", getattr(cfg, "tie_word_embeddings", None))
+    print(f"  KV Cache: {kv_per_token / 1024:.1f} KB/token "
+          f"(每层 {2 * 2 * n_kv * hd / 1024:.2f} KB)")
+    print(f"  2048 token × 8 并发 ≈ {kv_per_token * 2048 * 8 / 1024**3:.2f} GB")
+
+
+for n, m in MODELS.items():
+    inspect(n, m)</code></pre>
+        <div class="expect"><strong>预期：</strong>GPT-2 small：12 层、12 头、head_dim 64、MHA → 每 token 约 36 KB。Qwen2.5-0.5B：24 层、14 个 Q 头、2 个 KV 头、head_dim 64、RoPE、RMSNorm、SiLU → 每 token 约 12 KB，2048 token × 8 并发约 0.19 GB。虽然 Qwen 层数翻倍，但靠 GQA 反而只有 GPT-2 的 1/3 KV 占用。<br><strong>这就是"读 config 做体检"的价值：</strong>拿到新模型先看 <code>hidden_size / num_attention_heads / num_key_value_heads / num_hidden_layers / head_dim / hidden_act / rope_theta / tie_word_embeddings</code>，十秒算出单卡能放多少 KV、能撑多长上下文和并发。</div>
+
+        <div class="table-wrap"><table>
+          <thead><tr><th>部件</th><th>GPT-2 small</th><th>LLaMA 2 / 3</th><th>Qwen2.5</th><th>Mistral 7B v0.1</th><th>DeepSeek-V2 / V3</th></tr></thead>
+          <tbody>
+            <tr><td>归一化</td><td>LayerNorm（Pre-Norm）</td><td>RMSNorm</td><td>RMSNorm</td><td>RMSNorm</td><td>RMSNorm</td></tr>
+            <tr><td>位置编码</td><td>可学习绝对位置</td><td>RoPE（长上下文配 rope scaling）</td><td>RoPE（rope_theta 通常 1e6）</td><td>RoPE</td><td>RoPE（解耦的 rope 维度随 KV latent 一起缓存）</td></tr>
+            <tr><td>注意力</td><td>MHA</td><td>GQA（LLaMA2 大参数/LLaMA3 全系）</td><td>GQA（0.5B 为 14 Q 头 / 2 KV 头）</td><td>GQA（32 Q 头 / 8 KV 头）</td><td>MLA（低秩 KV 压缩）</td></tr>
+            <tr><td>FFN</td><td>GELU MLP（4d）</td><td>SwiGLU（≈8/3·d）</td><td>SwiGLU</td><td>SwiGLU</td><td>MoE + 共享专家</td></tr>
+            <tr><td>线性层 bias</td><td>有</td><td>基本无</td><td>QKV 投影有 bias，其余多为无</td><td>基本无</td><td>视实现</td></tr>
+            <tr><td>词嵌入绑定</td><td>tied</td><td>untied</td><td>小模型 tied，以 config 为准</td><td>untied</td><td>untied</td></tr>
+            <tr><td>上下文长度</td><td>1024</td><td>4K → 128K（LLaMA3 + 长度外推）</td><td>32K</td><td>滑动窗口 4K（v0.1）</td><td>128K（V3）</td></tr>
+            <tr><td>KV Cache 相对大小</td><td>基准（MHA 最大）</td><td>GQA 小 4–8 倍</td><td>GQA 小 7 倍（0.5B）</td><td>GQA 小 4 倍</td><td>MLA 可小数十倍</td></tr>
+          </tbody>
+        </table></div>
+        <div class="callout"><h4>注意</h4><p>这张表是"系列级"对比，不是某个具体 checkpoint 的规格——不同尺寸、不同版本可能不同（例如 Mistral 后续版本调整了滑动窗口，Qwen 新增大模型比例也不同）。<strong>面试时正确姿势：先说家族共同点，再说"具体以 config 为准，我会用 MD4 的脚本核对"。</strong></p></div>
+
+        <h3 id="md5">MD5 · DeepSeek MLA：不共享头，把 KV 压成低秩 latent</h3>
+        <p><strong>目标：</strong>理解 MLA（Multi-head Latent Attention）在压什么：不删头、不共享头，而是把 K/V 共同压缩到一个低秩 latent 向量 <code>c_KV</code>，推理时只缓存这个向量，再现场投影回 K/V；同时额外缓存一小段解耦的 RoPE key 来保留位置信息。用一段小矩阵模拟"缓存 latent vs 缓存完整 KV"的显存差距。</p>
+        <div class="kp">
+<div class="kp-head"><span>结构 · 代码 5</span><span>知识点</span></div>
+<div class="kp-row"><span class="kp-k">代码</span><span class="kp-v">低秩投影 · latent 缓存 · 上投影还原 · 字节账</span></div>
+<div class="kp-row"><span class="kp-k">训练</span><span class="kp-v">MLA · KV 低秩压缩 · 矩阵吸收</span></div>
+<div class="kp-row"><span class="kp-k">部署</span><span class="kp-v">MLA KV Cache · 投影开销 · 显存/算力权衡</span></div>
+</div>
+<pre><code>import torch
+import torch.nn as nn
+
+torch.manual_seed(0)
+
+# 缩小版维度模拟 MLA 的"只缓存 latent"思路
+d_model, n_head, hd = 256, 4, 64
+# 真实 DeepSeek-V2：kv_lora_rank=512, qk_rope_head_dim=64（每 token 每层缓存 576 个元素）
+# 这里缩小为 latent=32、解耦 RoPE key=8，便于手算
+kv_rank, rope_dim = 32, 8
+
+
+class ToyMLA(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.down = nn.Linear(d_model, kv_rank, bias=False)      # 下投影 -> c_KV
+        self.k_rope = nn.Linear(d_model, rope_dim, bias=False)   # 解耦 RoPE key
+        self.up_k = nn.Linear(kv_rank, n_head * hd, bias=False)  # 还原 K（每头）
+        self.up_v = nn.Linear(kv_rank, n_head * hd, bias=False)  # 还原 V（每头）
+
+    def encode(self, h):
+        """prefill 时算一次：只缓存 c_KV 和 k_rope，不缓存完整 K/V。"""
+        return self.down(h), self.k_rope(h)
+
+    def decode_kv(self, c_kv):
+        """需要时再从 latent 还原 K/V。"""
+        T = c_kv.size(1)
+        k = self.up_k(c_kv).view(c_kv.size(0), T, n_head, hd)
+        v = self.up_v(c_kv).view(c_kv.size(0), T, n_head, hd)
+        return k, v
+
+
+mla = ToyMLA()
+h = torch.randn(1, 16, d_model)
+c_kv, k_rope = mla.encode(h)
+k, v = mla.decode_kv(c_kv)
+print("c_KV 形状:", tuple(c_kv.shape), "| k_rope:", tuple(k_rope.shape))
+print("还原 K 形状:", tuple(k.shape), "| 还原 V 形状:", tuple(v.shape))
+
+# 每 token、每层缓存元素数对比（BF16 每元素 2 字节）
+for name, elems in [
+    ("MHA（4 个头全缓存）", 2 * n_head * hd),
+    ("GQA（共享为 2 组 KV 头）", 2 * 2 * hd),
+    ("MLA（latent + k_rope）", kv_rank + rope_dim),
+]:
+    print(f"{name:26s} {elems:4d} 元素 = {elems * 2 / 1024:.2f} KB")
+
+# 真实 DeepSeek-V2 的量级：128 头 × 128 维；MLA 缓存 512 + 64
+print("DeepSeek-V2 量级 MHA 缓存/token/层:", 2 * 128 * 128, "元素")
+print("DeepSeek-V2 量级 MLA 缓存/token/层:", 512 + 64, "元素",
+      f"-> {2 * 128 * 128 / (512 + 64):.1f}x 压缩")</code></pre>
+        <div class="expect"><strong>预期：</strong>玩具维度下 MHA 512 元素、GQA 256 元素、MLA 40 元素，MLA 比 MHA 小 12.8 倍；DeepSeek-V2 的真实量级是 32768 元素对比 576 元素，约 57 倍压缩。<br><strong>原理：</strong>MLA 在训练时就学会把 K/V 压进低秩空间，推理时只缓存 <code>c_KV</code> 与解耦的 <code>k_rope</code>，需要时再上投影还原。<br><strong>和 GQA 的区别：</strong>GQA 是"多个 Q 头共享同一组 KV 头"，直接用头数换显存，会有表达能力损失；MLA 是"低秩压缩"，理论上更接近完整 MHA 的表达力，但每次用之前要多算一次投影，部署框架需要专门的 MLA attention/kernel，并且可以通过矩阵吸收（把上投影融进 Q/O 投影）减少显式还原。<br><strong>代价：</strong>训练时要一起学投影矩阵，推理实现复杂，不是"白嫖"；DeepSeek 在 V2/V3 里用 MLA + MoE + FP8 训练把显存和计算一起压下来。</div>
+
+        <div class="callout"><h4>30 秒回答面试题："Qwen2.5 和 GPT-2 结构差在哪？"</h4><p>两者都是 decoder-only，但 Qwen2.5 用 Pre-RMSNorm、RoPE、SwiGLU FFN 和 GQA（0.5B 是 14 个 Q 头配 2 个 KV 头，QKV 带 bias、小模型绑定词嵌入）；GPT-2 是 LayerNorm、可学习绝对位置、MHA、GELU MLP。收益是训练更稳、位置外推更灵活、KV Cache 只有同规模 MHA 的几分之一。再往上，DeepSeek 的 MLA 用低秩 latent 把 KV 缓存再压一个数量级。</p></div>
+
+        <h3>验证</h3>
+        <ul>
+          <li>能不看代码写出 RMSNorm 公式，并说出它比 LayerNorm 少哪一步、少哪些参数。</li>
+          <li>能解释 SwiGLU 为什么是 3 个矩阵，以及 8/3·d 怎么来的、和 4d GELU MLP 参数量为什么接近。</li>
+          <li>能独立写出 <code>repeat_kv</code> 并说明 GQA 与 MQA 的关系、<code>n_head % n_kv == 0</code> 约束。</li>
+          <li>用 MD4 脚本算出你本地 Qwen2.5-0.5B 的 KV Cache 账，并和 M4 启动参数 <code>--max-model-len 2048</code> 对得上。</li>
+          <li>能说清 GQA 和 MLA 的相同点（都省 KV Cache）和不同点（共享头 vs 低秩压缩、实现复杂度、是否有表达损失）。</li>
+        </ul>
+
+        <h3>常见坑</h3>
+        <div class="callout warn"><ul>
+          <li><strong>背字段名：</strong>不同 family 的 config 字段不一样（GPT-2 的 <code>n_embd</code> vs Qwen 的 <code>hidden_size</code>），用 <code>getattr</code> 写兼容分支。</li>
+          <li><strong>把 RMSNorm 和 LayerNorm 等价：</strong>零均值输入上接近，但整体偏移时行为不同；RMSNorm 没有减均值，也没有 bias。</li>
+          <li><strong>以为 GQA 不影响 Q 头数：</strong>Q 头数不变，只是 KV 头变少、每组 KV 被多个 Q 头复用；head_dim 也要以 config 为准（不一定等于 <code>hidden_size // num_heads</code>）。</li>
+          <li><strong>把 MLA 和 MoE 混为一谈：</strong>MLA 解决注意力里的 KV Cache，MoE 解决 FFN 的参数量与激活计算量，两者可以同时存在（DeepSeek V2/V3）。</li>
+        </ul></div>
       </section>
 
       <section id="m2">
@@ -1877,6 +2210,413 @@ curl -s http://127.0.0.1:8000/metrics | grep -E "prefix_cache|num_requests|kv_ca
           <li><strong>把 <code>stream=True</code> 但没拿到 usage：</strong>少写了 <code>stream_options</code>，或用了旧版 OpenAI 客户端。</li>
           <li><strong>用 chunk 数当 token 数：</strong>一个 chunk 可能包含多个 token，必须用 usage 里的真实计数。</li>
           <li><strong>测出来特别慢：</strong>先看是不是第一次请求（模型加载/编译），warmup 就是为这个准备的。</li>
+        </ul></div>
+      </section>
+
+      <!-- ===================== 专题 EN：推理引擎内部机制 ===================== -->
+      <section id="engine">
+        <div class="module-head">
+          <span class="module-tag">专题 EN1–EN6 · 接在 M4 之后</span>
+          <h2>推理引擎内部机制：vLLM 为什么快</h2>
+          <p>M4 教你把服务跑起来、把 TTFT/TPOT 测出来；这一节拆开引擎：显存怎么分页、请求怎么按迭代调度、长 prefill 怎么切块、相同前缀怎么复用、prefill 和 decode 为什么要拆，以及 vLLM 源码该从哪读。所有模拟都能在 CPU 上跑，不占显存；真实指标继续用 M4 的压测脚本验证。</p>
+        </div>
+
+        <div class="callout"><h4>读这一节的方法</h4><p>每节按同一顺序：<strong>先懂机制 → 跑纯 Python 模拟看数字 → 到 vLLM 源码里找到对应类/函数 → 回到 M4 压测脚本看指标</strong>。不要一上来就翻几千行源码，先带着问题去定位。vLLM 版本迭代快，源码路径以你本地 <code>pip show vllm</code> 的实际目录为准，本节给的是 V1 架构的典型路径。</p></div>
+
+        <h3 id="en1">EN1 · PagedAttention：把 KV Cache 切成固定大小的块</h3>
+        <p><strong>目标：</strong>理解分页 KV 的三件事：块表映射、按需分配、引用计数共享；用模拟器算出它比"按最大长度连续预留"省了多少。</p>
+        <div class="callout warn"><h4>先看问题</h4><p>生成之前你不知道每个请求最终会输出多长。连续预分配只能按 <code>max_model_len</code> 给每个请求预留整段连续显存：实际只生成 50 个 token 也占着 2048 个 token 的位置，而且连续分配还会产生外部碎片。这正是 M4 里 <code>--gpu-memory-utilization</code> 和并发数上不去的原因之一。</p></div>
+        <p><strong>PagedAttention 的做法：</strong>把 KV Cache 切成固定大小的物理块（vLLM 默认 16 个 token 一块），每个序列有一张 <code>block_table</code> 记录"第 i 个逻辑块 → 第 j 个物理块"；写到哪分配到哪，只有最后一个块可能不满；多个序列可以指向同一批物理块（共享前缀、并行采样、beam search），用引用计数决定何时真正释放。</p>
+        <div class="kp">
+<div class="kp-head"><span>引擎 · 代码 1</span><span>知识点</span></div>
+<div class="kp-row"><span class="kp-k">代码</span><span class="kp-v">BlockManager · block_table · 按需分配 · 引用计数</span></div>
+<div class="kp-row"><span class="kp-k">训练</span><span class="kp-v">KV Cache 显存估算</span></div>
+<div class="kp-row"><span class="kp-k">部署</span><span class="kp-v">PagedAttention · 块大小 · 前缀共享 · 抢占换出</span></div>
+</div>
+<pre><code>class BlockManager:
+    """简化版 PagedAttention 块管理器：固定块大小、按需分配、引用计数释放。"""
+    def __init__(self, num_blocks, block_size=16):
+        self.block_size = block_size
+        self.free_blocks = list(range(num_blocks))     # 空闲物理块
+        self.refcount = [0] * num_blocks               # 物理块引用计数
+        self.used = 0                                  # 已分配（refcount>0）的块数
+
+    def allocate(self, n_blocks=1):
+        assert len(self.free_blocks) >= n_blocks, "显存不够，需要抢占或换出"
+        return [self.free_blocks.pop() for _ in range(n_blocks)]
+
+    def acquire(self, block_id):
+        if self.refcount[block_id] == 0:
+            self.used += 1
+        self.refcount[block_id] += 1
+
+    def release(self, block_id):
+        self.refcount[block_id] -= 1
+        if self.refcount[block_id] == 0:
+            self.used -= 1
+            self.free_blocks.append(block_id)
+
+
+class Sequence:
+    def __init__(self, seq_id, manager):
+        self.seq_id = seq_id
+        self.manager = manager
+        self.block_table = []           # 逻辑块 i -> 物理块号
+        self.num_tokens = 0
+
+    def append_tokens(self, n):
+        self.num_tokens += n
+        need = (self.num_tokens + self.manager.block_size - 1) // self.manager.block_size
+        while len(self.block_table) < need:
+            bid = self.manager.allocate(1)[0]
+            self.manager.acquire(bid)
+            self.block_table.append(bid)
+
+    def share_prefix_from(self, other, n_blocks):
+        """共享另一个序列的前 n 个完整物理块（前缀共享）。"""
+        assert n_blocks * self.manager.block_size <= other.num_tokens
+        for bid in other.block_table[:n_blocks]:
+            self.manager.acquire(bid)
+        self.block_table.extend(other.block_table[:n_blocks])
+        self.num_tokens = n_blocks * self.manager.block_size
+
+    def free(self):
+        for bid in self.block_table:
+            self.manager.release(bid)
+        self.block_table.clear()
+
+
+bs, max_tokens = 16, 2048
+reqs = [50, 120, 300, 33, 900, 17, 64, 210]   # 8 个请求实际的输出长度
+
+# 对照 1：连续预分配，每个请求都按 max_tokens 预留
+naive_blocks = len(reqs) * (max_tokens // bs)
+# 对照 2：分页按需分配
+actual_blocks = sum((L + bs - 1) // bs for L in reqs)
+print("连续预留块数:", naive_blocks, "| 分页实际需要:", actual_blocks,
+      f"| 节省 {naive_blocks / actual_blocks:.1f}x")
+
+mgr = BlockManager(num_blocks=256, block_size=bs)
+seqs = [Sequence(i, mgr) for i in range(len(reqs))]
+for s, L in zip(seqs, reqs):
+    s.append_tokens(L)
+print("已用物理块:", mgr.used, "| 空闲块:", len(mgr.free_blocks))
+
+# 前缀共享：新请求复用 seqs[0] 的前 2 块，再追加自己的 48 个 token
+s = Sequence(99, mgr)
+s.share_prefix_from(seqs[0], 2)
+s.append_tokens(48)
+print("共享后 used:", mgr.used, "（共享块只占 1 份物理显存）")
+
+# 释放原请求 seqs[0]：被共享的块 refcount 仍为 1，不能回收
+seqs[0].free()
+print("释放 seqs[0] 后 used:", mgr.used)
+for x in seqs[1:]:
+    x.free()
+s.free()
+print("全部释放后 used:", mgr.used, "| 空闲块:", len(mgr.free_blocks))</code></pre>
+        <div class="expect"><strong>预期：</strong>连续预留 1024 块 vs 分页实际需要 111 块（约 9.2 倍）；共享前缀后 <code>used</code> 只增加 3 个新块；释放 <code>seqs[0]</code> 后被共享的 2 个块仍在用（引用计数为 1），最终全部释放后 <code>used=0</code>、空闲块恢复 256。<br><strong>真实引擎里：</strong>块大小默认 16 token；块表本身很小，存在 GPU 元数据里；内部碎片只出现在每个序列最后一个块（平均浪费半块），没有外部碎片；显存不够时 Scheduler 会<strong>抢占</strong>（preemption），把某个序列的块释放并选择重算（recompute）或换出（swap）。<br><strong>一句话：</strong>PagedAttention 省的是"预留浪费 + 碎片 + 共享副本"，不是省模型本身必须存的 KV 字节。</div>
+
+        <h3 id="en2">EN2 · Continuous Batching：为什么静态批处理会让 GPU 空转</h3>
+        <p><strong>目标：</strong>用离散时间模拟比较静态批处理与连续批处理的调度步数，理解"按迭代调度"怎么把 GPU 填满。</p>
+        <p>静态批处理是：凑满一个 batch 后一起 forward，<strong>整批等最长的那个请求生成完</strong>才回收。如果同批一个请求要 64 token、另一个只要 4 token，短请求结束后它占的 slot 就空着。连续批处理（iteration-level scheduling）把调度粒度降到<strong>每个 decode step</strong>：每步结束立刻检查谁完成了、从 waiting 队列补入新请求，让每个 slot 尽量一直有活干。</p>
+        <div class="kp">
+<div class="kp-head"><span>引擎 · 代码 2</span><span>知识点</span></div>
+<div class="kp-row"><span class="kp-k">代码</span><span class="kp-v">deque · 迭代级调度 · 时间步模拟 · 批处理</span></div>
+<div class="kp-row"><span class="kp-k">训练</span><span class="kp-v">—</span></div>
+<div class="kp-row"><span class="kp-k">部署</span><span class="kp-v">continuous batching · 静态批处理对照 · 吞吐</span></div>
+</div>
+<pre><code>from collections import deque
+
+# (请求 id, prefill token 数, 需要生成的 token 数)
+requests = [
+    (0, 32, 64),
+    (1, 16, 8),
+    (2, 32, 48),
+    (3, 16, 4),
+    (4, 32, 32),
+]
+
+
+def simulate_static(batch_size=2):
+    """静态批处理：凑满一批后整批跑完，再换下一批。"""
+    total = 0
+    for i in range(0, len(requests), batch_size):
+        batch = requests[i:i + batch_size]
+        prefill = max(p for _, p, _ in batch)      # 批内按最长 prompt 对齐
+        decode = max(g for _, _, g in batch)       # 整批等最长的生成完
+        total += prefill + decode
+    return total
+
+
+def simulate_continuous(max_running=2):
+    """连续批处理：每个时间步结束后立即补入等待请求。"""
+    waiting = deque(requests)
+    running = []               # 每个元素 [剩余 prefill, 剩余 decode]
+    steps = 0
+    while waiting or running:
+        while waiting and len(running) < max_running:
+            _, p, g = waiting.popleft()
+            running.append([p, g])
+        steps += 1
+        for r in running:
+            if r[0] > 0:
+                r[0] -= 1          # 简化：把 prefill 视作逐 token 推进
+            else:
+                r[1] -= 1          # decode 每个时间步生成 1 个 token
+        running = [r for r in running if r[0] > 0 or r[1] > 0]
+    return steps
+
+
+print("静态批处理调度步数:", simulate_static())
+print("连续批处理调度步数:", simulate_continuous())
+print("步数缩减:", f"{simulate_static() / simulate_continuous():.2f}x")</code></pre>
+        <div class="expect"><strong>预期：</strong>静态批处理 240 步，连续批处理 168 步，约 1.43 倍。差距来自请求长度不一致：静态批处理在等最短请求"陪跑"最长请求，连续批处理让短请求结束后立刻换下一个进来。<br><strong>结论：</strong>请求长度差异越大、并发越高，continuous batching 的吞吐收益越明显；如果所有请求长度几乎一样，收益很小。它是一个<strong>吞吐/利用率优化</strong>，不是让单个请求变快的魔法——排队多时单请求延迟甚至可能变差。<br><strong>真实引擎里：</strong>每步把 running 队列里所有请求打包成一次 forward，GPU 上一次算完；vLLM 的 <code>Scheduler.schedule()</code> 做的就是这件事。</div>
+
+        <div class="table-wrap"><table>
+          <thead><tr><th>调度方式</th><th>何时换请求</th><th>GPU 利用率</th><th>单请求延迟</th><th>典型场景</th></tr></thead>
+          <tbody>
+            <tr><td>静态批处理</td><td>整批结束后</td><td>低（短请求收尾时大量空 slot）</td><td>受同批最长请求拖累</td><td>离线批量评测、长度整齐</td></tr>
+            <tr><td>动态批处理</td><td>固定时间窗收集新请求</td><td>中</td><td>窗口带来额外等待</td><td>早期在线服务</td></tr>
+            <tr><td>连续批处理</td><td>每个 decode step 后</td><td>高（slot 随空随补）</td><td>需要防止饥饿/优先级反转</td><td>在线对话、共享推理服务</td></tr>
+          </tbody>
+        </table></div>
+
+        <h3 id="en3">EN3 · Chunked Prefill：把长 prefill 切成小块，别堵住 decode</h3>
+        <p><strong>目标：</strong>理解为什么要把一个长 prompt 的 prefill 拆成多个调度步，以及它和 TTFT/TPOT 的关系。</p>
+        <p>一个 4K token 的 prompt 如果一次性 prefill，会占住 GPU 做一大段计算，正在 decode 的其他请求只能等——表现为 TPOT 突然尖刺、尾延迟抖动。Chunked prefill 把长 prompt 切成固定大小的 chunk（如 256/512 token），每个调度步只算一个 chunk，<strong>同时把已经在 decode 的请求一起塞进这一步</strong>，把大块计算摊平到多个步里。</p>
+        <div class="kp">
+<div class="kp-head"><span>引擎 · 代码 3</span><span>知识点</span></div>
+<div class="kp-row"><span class="kp-k">代码</span><span class="kp-v">分块循环 · 调度步 · 预算控制</span></div>
+<div class="kp-row"><span class="kp-k">训练</span><span class="kp-v">—</span></div>
+<div class="kp-row"><span class="kp-k">部署</span><span class="kp-v">chunked prefill · max_num_batched_tokens · TTFT/TPOT</span></div>
+</div>
+<pre><code># chunked prefill：把长 prompt 切成 chunk，每个调度步只算一块，
+# 剩余算力分给已经在 decode 的请求，避免一个长 prompt 把 TPOT 拉爆。
+def schedule_chunked(prompt_len, chunk_size, decode_in_flight):
+    t = 0
+    done = 0
+    while done < prompt_len:
+        this = min(chunk_size, prompt_len - done)
+        done += this
+        t += 1
+        print(f"step {t:2d}: prefill [{done - this:4d}:{done:4d}) "
+              f"({this} tokens) + decode {decode_in_flight} 条")
+    return t
+
+
+steps = schedule_chunked(prompt_len=1024, chunk_size=256, decode_in_flight=3)
+print("到首 token 的调度步数:", steps)
+
+# 对照：chunk 越小，单步越短、decode 抖动越小，但调度步数/元数据开销越多
+for chunk in [128, 256, 512, 1024]:
+    n = (1024 + chunk - 1) // chunk
+    print(f"chunk={chunk:4d} -> prefill 需要 {n} 个调度步")</code></pre>
+        <div class="expect"><strong>预期：</strong>prompt_len=1024、chunk_size=256 时拆成 4 个调度步，每一步都混入 3 条 decode 请求；chunk=128/256/512/1024 分别对应 8/4/2/1 个调度步。<br><strong>权衡：</strong>chunk 越大，长请求自身 TTFT 越低，但单步越长、对 decode 的 TPOT 干扰越大；chunk 越小，TPOT 更平滑，但调度和元数据开销上升。实际要结合 SLO（TTFT 和 TPOT 的上限）选。<br><strong>vLLM 里：</strong>由 chunked prefill 开关和 token budget 控制（常见参数 <code>--max-num-batched-tokens</code>，V1 里相关调度默认开启），不同版本 flag 可能变化，用 <code>vllm serve --help</code> 确认。<br><strong>和 prefix cache 的配合：</strong>chunk 大小最好与 KV 块大小对齐，否则前缀缓存难以整块命中。</div>
+
+        <h3 id="en4">EN4 · Prefix Caching：命中条件比你想的严格</h3>
+        <p><strong>目标：</strong>搞清楚 prefix cache 到底"缓存什么、什么时候能命中、什么时候整条链失效"，并算一次命中省下多少 prefill。</p>
+        <p>Prefix caching 复用多个请求<strong>完全相同的前缀</strong>已经算好的 KV 块。真实实现不是"字符串相等"这么简单，而是<strong>前缀哈希链</strong>：每个块用自己的 token 加上父块的哈希算出自己的哈希；查询时从第一块往后逐块比对，第一块不中，后面全不中。因此命中粒度是<strong>完整块</strong>，且前缀开头哪怕改一个 token（时间戳、用户名、few-shot 示例顺序），后面所有块都失效。</p>
+        <div class="kp">
+<div class="kp-head"><span>引擎 · 代码 4</span><span>知识点</span></div>
+<div class="kp-row"><span class="kp-k">代码</span><span class="kp-v">前缀哈希链 · hashlib · LRU 淘汰 · 整块命中</span></div>
+<div class="kp-row"><span class="kp-k">训练</span><span class="kp-v">—</span></div>
+<div class="kp-row"><span class="kp-k">部署</span><span class="kp-v">prefix caching · 命中率 · 复用系统提示</span></div>
+</div>
+<pre><code>import hashlib
+from collections import OrderedDict
+
+BLOCK = 4   # 真实 vLLM 默认 16，这里缩小便于观察
+
+
+def block_hash(parent_hash, tokens):
+    """前缀哈希链：父块变了，后面整条链都跟着失效。"""
+    h = hashlib.sha1()
+    h.update(bytes.fromhex(parent_hash) if parent_hash else b"")
+    h.update(",".join(map(str, tokens)).encode())
+    return h.hexdigest()
+
+
+class PrefixCache:
+    def __init__(self, capacity_blocks=64):
+        self.cache = OrderedDict()      # block_hash -> tokens，保持 LRU 顺序
+        self.capacity = capacity_blocks
+
+    def lookup(self, token_ids):
+        """返回 (命中的完整块数, 可跳过的 prefill token 数)。"""
+        parent = None
+        hit_blocks = 0
+        for start in range(0, len(token_ids) - BLOCK + 1, BLOCK):
+            h = block_hash(parent, token_ids[start:start + BLOCK])
+            if h not in self.cache:
+                break
+            hit_blocks += 1
+            self.cache.move_to_end(h)
+            parent = h
+        return hit_blocks, hit_blocks * BLOCK
+
+    def insert(self, token_ids):
+        parent = None
+        for start in range(0, len(token_ids) - BLOCK + 1, BLOCK):
+            h = block_hash(parent, token_ids[start:start + BLOCK])
+            if h not in self.cache:
+                if len(self.cache) >= self.capacity:
+                    self.cache.popitem(last=False)   # 淘汰最久未使用
+                self.cache[h] = token_ids[start:start + BLOCK]
+            else:
+                self.cache.move_to_end(h)
+            parent = h
+
+
+system_prompt = list(range(100, 112))     # 12 个 token = 3 个完整块
+question_a = [900, 901, 902, 903, 904]
+question_b = [910, 911]
+
+cache = PrefixCache()
+cache.insert(system_prompt + question_a)
+
+hit_blocks, hit_tokens = cache.lookup(system_prompt + question_b)
+print("相同 system prompt、不同问题 → 命中块:", hit_blocks,
+      "跳过 prefill token:", hit_tokens)
+print("总 prompt token:", len(system_prompt + question_b),
+      f"命中率: {hit_tokens / len(system_prompt + question_b):.0%}")
+
+# 条件 1：命中粒度是整块，尾部不满一块的部分不复用
+print("system prompt 少 1 token:", cache.lookup(system_prompt[:11] + question_b))
+
+# 条件 2：中间改 1 个 token，前缀哈希链断掉，后面全 miss
+changed = system_prompt[:5] + [999] + system_prompt[6:]
+print("中间改 1 token 后:", cache.lookup(changed + question_b))</code></pre>
+        <div class="expect"><strong>预期：</strong>相同 system prompt 命中 3 块、跳过 12 个 token，命中率 86%；system prompt 少 1 个 token 时只能命中 2 块（8 token）；中间改 1 个 token 时只剩第 1 块命中（4 token）。<br><strong>命中条件：</strong>① 从第 0 个 token 开始严格相同；② 按完整块对齐；③ 只有被缓存的块还能命中（容量上限会 LRU 淘汰）。<br><strong>收益：</strong>命中部分直接复用已算好的 KV，跳过对应 prefill 计算，TTFT 明显下降；对固定 system prompt、多轮对话历史、few-shot 示例复用非常有效。请求前缀各不相同时（比如把时间/$变量放开头）收益接近 0。<br><strong>怎么观测：</strong>vLLM 的 <code>/metrics</code> 里有前缀缓存命中计数/命中率（M4 代码 5 已经抓过 <code>prefix_cache</code>），加 <code>--enable-prefix-caching</code> 或确认版本默认开启，用同一长开头问 5 个不同问题做 A/B。</div>
+
+        <h3 id="en5">EN5 · PD 分离：Prefill 和 Decode 为什么要拆到不同卡上</h3>
+        <p><strong>目标：</strong>理解 Prefill 与 Decode 的资源特征差异，算清 KV Cache 跨卡传输的代价，知道 PD 分离什么时候才有收益。</p>
+        <div class="table-wrap"><table>
+          <thead><tr><th>阶段</th><th>一次处理多少 token</th><th>瓶颈</th><th>优化目标</th></tr></thead>
+          <tbody>
+            <tr><td>Prefill</td><td>整段 prompt 并行计算</td><td>算力（GEMM 密集，计算受限）</td><td>TTFT</td></tr>
+            <tr><td>Decode</td><td>每请求每步 1 个 token</td><td>显存带宽（GEMV 式访存受限）</td><td>TPOT / 吞吐</td></tr>
+          </tbody>
+        </table></div>
+        <p>混在同一张卡上时，长 prefill 会打断正在进行的 decode（TPOT 抖动）；而 prefill 卡和 decode 卡需要的并行策略、显存配比也不同。PD 分离（Prefill-Decode disaggregation）把两阶段放到不同实例池，prefill 算完把 KV Cache 传到 decode 实例继续生成。代价是：<strong>KV 要通过 PCIe / RDMA / NVLink 传过去</strong>，传得慢就比混部更差。</p>
+        <div class="kp">
+<div class="kp-head"><span>引擎 · 代码 5</span><span>知识点</span></div>
+<div class="kp-row"><span class="kp-k">代码</span><span class="kp-v">KV 字节估算 · 带宽换算 · 批量迁移 · 临界判断</span></div>
+<div class="kp-row"><span class="kp-k">训练</span><span class="kp-v">—</span></div>
+<div class="kp-row"><span class="kp-k">部署</span><span class="kp-v">PD 分离 · Prefill/Decode 特征 · KV 传输 · 互联瓶颈</span></div>
+</div>
+<pre><code>DTYPE_BYTES = 2   # BF16
+
+
+class Cfg:
+    """7B 级 GQA 模型（LLaMA-7B 风格：32 层、32 Q 头、8 KV 头、head_dim 128）。"""
+    num_hidden_layers = 32
+    num_attention_heads = 32
+    num_key_value_heads = 8
+    hidden_size = 4096
+
+
+def kv_bytes(cfg, seq_len, batch=1):
+    n_kv = getattr(cfg, "num_key_value_heads", cfg.num_attention_heads)
+    hd = cfg.hidden_size // cfg.num_attention_heads
+    # 2(K/V) × 层数 × kv_head 数 × head_dim × 字节数 × token 数 × batch
+    return 2 * cfg.num_hidden_layers * n_kv * hd * DTYPE_BYTES * seq_len * batch
+
+
+cfg = Cfg()
+links = [("PCIe 4.0 x16(~25GB/s)", 25),
+         ("400Gb RDMA(~50GB/s)", 50),
+         ("NVLink(~200GB/s)", 200)]
+
+for seq_len, batch in [(512, 1), (2048, 1), (2048, 8)]:
+    b = kv_bytes(cfg, seq_len, batch)
+    print(f"\nseq={seq_len:4d} batch={batch}: KV={b / 1024**2:7.1f} MB")
+    for name, bw_gbps in links:
+        ms = b / (bw_gbps * 1024**3) * 1000
+        print(f"  {name:24s} 传输 {ms:6.2f} ms")</code></pre>
+        <div class="expect"><strong>预期：</strong>该 7B 模型每 token 每层 KV 为 128 KB；2048 token 单请求共 256 MB，25GB/s PCIe 传约 10 ms、50GB/s RDMA 约 5 ms、200GB/s NVLink 约 1.25 ms；8 并发同时迁移 2 GB，PCIe 要 80 ms 以上。<br><strong>怎么判断值不值：</strong>拿 M4 压测脚本测出的 TTFT 做分母。如果 KV 传输时间远小于 TTFT 并且能和计算重叠，分离才有机会；如果传输占了 TTFT 的很大比例，或者全部都是短 prompt 低频请求，混部更简单更省。<br><strong>结论：</strong>PD 分离是"用高速互联和复杂度换 TPOT 稳定性/资源配比自由度"的集群级优化，依赖 NVLink/RDMA（如 vLLM 的 KV transfer connector、SGLang、Mooncake、DistServe 方案）。<strong>单卡 6GB 本地不拆池</strong>，这里只要能把收益条件和传输代价算清楚，面试就够用了。</div>
+
+        <h3 id="en6">EN6 · vLLM 源码导览：从请求进来到 token 出去</h3>
+        <p><strong>目标：</strong>知道该读哪几个文件、按什么顺序读，能把前面五个机制在源码里对上号。</p>
+        <div class="diagram">
+          <pre class="mermaid">
+flowchart LR
+  A["HTTP 请求 / SSE"] --> B["AsyncLLM / EngineCore"]
+  B --> C["Scheduler.schedule()<br/>waiting / running 队列 · token budget"]
+  C --> D["KVCacheManager<br/>分配块 · 释放 · 前缀缓存"]
+  C --> E["GPUModelRunner<br/>准备输入 · attention metadata"]
+  E --> F["execute_model<br/>GPU 前向"]
+  F --> G["Sampler<br/>采样下一个 token"]
+  G --> C
+  G --> A
+          </pre>
+          <figcaption>图 · vLLM V1 请求主循环简化视图：调度、KV 管理、模型执行三者每步协作</figcaption>
+        </div>
+        <div class="kp">
+<div class="kp-head"><span>引擎 · 代码 6</span><span>知识点</span></div>
+<div class="kp-row"><span class="kp-k">代码</span><span class="kp-v">路径定位 · grep · 类与方法检索</span></div>
+<div class="kp-row"><span class="kp-k">训练</span><span class="kp-v">—</span></div>
+<div class="kp-row"><span class="kp-k">部署</span><span class="kp-v">vLLM V1 · Scheduler · KVCacheManager · GPUModelRunner</span></div>
+</div>
+<pre><code># 1) 找到你环境里的 vLLM 版本和源码目录
+python -c "import os, vllm; print(vllm.__version__); print(os.path.dirname(vllm.__file__))"
+
+# 2) V1 架构（较新版本默认）目录结构
+VLLM=$(python -c "import os, vllm; print(os.path.dirname(vllm.__file__))")
+ls "$VLLM/v1/engine" "$VLLM/v1/core" "$VLLM/v1/core/sched" "$VLLM/v1/worker"
+
+# 3) 关键类/函数用 grep 定位（不要背路径，版本会变）
+grep -rn "class Scheduler" "$VLLM/v1/core/sched"
+grep -rn "class KVCacheManager" "$VLLM/v1/core"
+grep -rn "def allocate_slots" "$VLLM/v1/core"
+grep -rn "class GPUModelRunner" "$VLLM/v1/worker"
+grep -rn "def execute_model" "$VLLM/v1/worker/gpu_model_runner.py"
+grep -rn "def schedule" "$VLLM/v1/core/sched/scheduler.py"
+
+# 4) 老版本（V0）路径可能还在：vllm/core/sched.py、vllm/core/block_manager.py、
+#    vllm/worker/model_runner.py，用 ls "$VLLM/core" 验证即可</code></pre>
+        <div class="expect"><strong>预期：</strong>能打印出版本号和源码目录，并在 <code>$VLLM/v1/</code> 下找到 Scheduler、KVCacheManager、GPUModelRunner 的类定义（如果你装的是更老的版本，可能在 <code>vllm/core/</code> 下，机制相同，只是目录重组了）。<br><strong>怎么读：</strong>别按文件从头读到尾。带着本节的问题去读某个函数，读完后用一句话写下"它在哪一步做了什么决策"，再回 M4 压测里验证这个决策对指标的影响。</div>
+
+        <div class="table-wrap"><table>
+          <thead><tr><th>阅读顺序</th><th>V1 文件（以本地版本为准）</th><th>看什么</th><th>对应本节</th></tr></thead>
+          <tbody>
+            <tr><td>1</td><td><code>vllm/v1/engine/async_llm.py</code> / <code>core.py</code></td><td>请求如何进入引擎循环，输出如何流式返回客户端</td><td>总览</td></tr>
+            <tr><td>2</td><td><code>vllm/v1/core/sched/scheduler.py</code></td><td><code>waiting</code>/<code>running</code> 队列；<code>schedule()</code> 如何按 token budget 选请求；preemption 后重算/换出</td><td>EN2 / EN3</td></tr>
+            <tr><td>3</td><td><code>vllm/v1/core/kv_cache_manager.py</code> / <code>block_pool.py</code></td><td><code>allocate_slots</code>、释放块、引用计数与物理块池</td><td>EN1</td></tr>
+            <tr><td>4</td><td><code>vllm/v1/core/kv_cache_utils.py</code></td><td>块哈希链、prefix cache 命中判定与淘汰</td><td>EN4</td></tr>
+            <tr><td>5</td><td><code>vllm/v1/worker/gpu_model_runner.py</code></td><td><code>prepare</code> 输入/attention metadata、<code>execute_model</code>、采样</td><td>衔接 M4 指标</td></tr>
+            <tr><td>6</td><td><code>vllm/v1/worker/gpu_worker.py</code></td><td>显存 profiling、KV Cache 初始化、warmup、CUDA Graph 捕获</td><td>M4 启动参数</td></tr>
+          </tbody>
+        </table></div>
+
+        <div class="table-wrap"><table>
+          <thead><tr><th>面试自查问题</th><th>30 秒回答要点</th></tr></thead>
+          <tbody>
+            <tr><td>PagedAttention 省显存在哪？</td><td>固定块按需分配消除预留浪费与外部碎片；引用计数支持前缀/并行采样共享，只留最后一块内部碎片</td></tr>
+            <tr><td>Continuous batching 和静态 batching 的差别？</td><td>调度粒度从"整批"降到"每个 decode step"，请求随完随补，提升 GPU 利用率和吞吐</td></tr>
+            <tr><td>Chunked prefill 解决什么问题？</td><td>长 prefill 会堵住 decode 导致 TPOT 尖刺；切成 chunk 与 decode 混批，用更长 TTFT 换平滑 TPOT，chunk 大小需配合 SLO</td></tr>
+            <tr><td>Prefix cache 的命中条件？</td><td>从 token 0 起严格相同、按完整块对齐、命中块未被淘汰；靠块哈希链判定，开头变一个 token 后面全失效</td></tr>
+            <tr><td>PD 分离什么时候划算？</td><td>Prefill 算力受限、Decode 带宽受限，分离后各自调参；前提是 KV 传输时间远小于 TTFT 且互联够快（NVLink/RDMA），否则混部更好</td></tr>
+            <tr><td>vLLM 启动时显存被什么占满？</td><td>权重 + KV Cache 块池（按 gpu_memory_utilization 比例预留）+ 激活/CUDA Graph 等；KV 块数决定并发上限，M4 的 OOM 降级顺序由此而来</td></tr>
+          </tbody>
+        </table></div>
+
+        <h3>验证</h3>
+        <ul>
+          <li>能画出 PagedAttention 的逻辑块 → 物理块映射，并解释引用计数在释放时起什么作用。</li>
+          <li>跑通 EN1–EN5 全部模拟脚本，能解释输出里的每一个数字。</li>
+          <li>在本地 vLLM 源码中定位到 <code>Scheduler</code>、<code>KVCacheManager</code>、<code>GPUModelRunner</code>，写下本地版本号、实际文件路径和 <code>schedule()</code> 的一句话职责。</li>
+          <li>用 M4 压测脚本做两组对照：开/关 prefix caching 的 TTFT 和 <code>prefix_cache</code> 指标；不同并发下 TPOT 分位数，观察批处理效果。</li>
+          <li>能不看笔记回答上面 6 个面试自查问题。</li>
+        </ul>
+
+        <h3>常见坑</h3>
+        <div class="callout warn"><ul>
+          <li><strong>把 PagedAttention 当成"显存压缩"：</strong>它不减少单个 token 的 KV 大小，减少的是预留浪费、碎片和共享副本；真正压缩 KV 要靠 GQA 或 MLA。</li>
+          <li><strong>以为 continuous batching 让单请求更快：</strong>它主要提升吞吐和 GPU 利用率；并发高时排队延迟会上升，必须配合 SLO 和限流。</li>
+          <li><strong>prefix cache 测不出命中：</strong>先检查 prompt 开头是不是每次都有时间戳/用户名/随机 ID；再检查长度是否够一个完整块（默认 16 token）。</li>
+          <li><strong>在单卡上折腾 PD 分离：</strong>6GB 阶段没有收益，先把 TTFT/TPOT 口径和压测脚本做扎实；理解收益条件和传输代价即可。</li>
+          <li><strong>照抄源码路径：</strong>vLLM 迭代快，V0/V1 目录不同；永远先用 <code>python -c "import vllm..."</code> 定位，再用 <code>grep</code> 找类名。</li>
         </ul></div>
       </section>
 
@@ -6967,7 +7707,7 @@ if __name__ == "__main__":
 
       <section id="kpi">
         <h2><span class="sec-num">22</span>知识点总索引：一张表对应全部代码</h2>
-        <p>这张表由正文 150 张知识点卡自动汇总，编号与代码块一一对应。用法：先通读一遍知道全景，再回到对应模块动手；卡住时按知识点名称查文档，不要从头重读。</p>
+        <p>这张表由正文 161 张知识点卡自动汇总，编号与代码块一一对应。用法：先通读一遍知道全景，再回到对应模块动手；卡住时按知识点名称查文档，不要从头重读。</p>
         <div class="table-wrap"><table>
           <thead><tr><th>代码块</th><th>代码知识点</th><th>训练知识点</th><th>部署知识点</th></tr></thead>
           <tbody>
@@ -6985,6 +7725,11 @@ if __name__ == "__main__":
             <tr><td><code>架构 · 代码 1</code></td><td>mask · 多头拆分 · 双向与因果对比</td><td>注意力掩码语义</td><td>—</td></tr>
             <tr><td><code>架构 · 代码 2</code></td><td>CrossAttention · Q 来自解码器 · K/V 来自编码器</td><td>encoder-decoder 结构</td><td>—</td></tr>
             <tr><td><code>架构 · 代码 3</code></td><td>LearnedPos · RoPE · 旋转配对 · 零参数</td><td>位置编码对比</td><td>—</td></tr>
+            <tr><td><code>结构 · 代码 1</code></td><td>LayerNorm · RMSNorm · 均方根 · eps · 平移不变性</td><td>Pre-Norm 残差 · 归一化位置 · 数值稳定</td><td>归一化算子 · RMSNorm kernel</td></tr>
+            <tr><td><code>结构 · 代码 2</code></td><td>SiLU · 门控 · 逐元素乘 · MLP · 参数统计</td><td>SwiGLU FFN · 中间维度 · 参数分配</td><td>FFN 融合 · gate/up 合并投影</td></tr>
+            <tr><td><code>结构 · 代码 3</code></td><td>repeat_kv · expand/reshape · 等价性验证 · MQA 特例</td><td>MHA · GQA · MQA · 头数整除约束</td><td>KV Cache 显存 · 并发容量 · head_dim</td></tr>
+            <tr><td><code>结构 · 代码 4</code></td><td>AutoConfig · getattr · 字段映射 · 显存公式</td><td>结构超参 · 参数量估算 · 绑定词嵌入</td><td>KV Cache 预算 · 并发估算</td></tr>
+            <tr><td><code>结构 · 代码 5</code></td><td>低秩投影 · latent 缓存 · 上投影还原 · 字节账</td><td>MLA · KV 低秩压缩 · 矩阵吸收</td><td>MLA KV Cache · 投影开销 · 显存/算力权衡</td></tr>
             <tr><td><code>M2 · 代码 1</code></td><td>tokenizers 库</td><td>分词器依赖</td><td>—</td></tr>
             <tr><td><code>M2 · 代码 2</code></td><td>BPE · ByteLevel 预处理与解码 · 特殊 token · uint16 序列化 · 往返校验</td><td>词表大小 · 压缩比 · 语料编码</td><td>数据产物版本化</td></tr>
             <tr><td><code>M2 · 代码 3</code></td><td>—</td><td>数据质量检查</td><td>—</td></tr>
@@ -7007,6 +7752,12 @@ if __name__ == "__main__":
             <tr><td><code>M4 · 代码 3</code></td><td>asyncio · httpx 流式 · SSE 解析 · 单调时钟 · 分位数</td><td>输出 token 统计</td><td>TTFT · TPOT · 吞吐口径 · 预热</td></tr>
             <tr><td><code>M4 · 代码 4</code></td><td>—</td><td>—</td><td>性能基线留存</td></tr>
             <tr><td><code>M4 · 代码 5</code></td><td>Prometheus 文本格式 · grep</td><td>—</td><td>引擎指标 · 前缀缓存命中</td></tr>
+            <tr><td><code>引擎 · 代码 1</code></td><td>BlockManager · block_table · 按需分配 · 引用计数</td><td>KV Cache 显存估算</td><td>PagedAttention · 块大小 · 前缀共享 · 抢占换出</td></tr>
+            <tr><td><code>引擎 · 代码 2</code></td><td>deque · 迭代级调度 · 时间步模拟 · 批处理</td><td>—</td><td>continuous batching · 静态批处理对照 · 吞吐</td></tr>
+            <tr><td><code>引擎 · 代码 3</code></td><td>分块循环 · 调度步 · 预算控制</td><td>—</td><td>chunked prefill · max_num_batched_tokens · TTFT/TPOT</td></tr>
+            <tr><td><code>引擎 · 代码 4</code></td><td>前缀哈希链 · hashlib · LRU 淘汰 · 整块命中</td><td>—</td><td>prefix caching · 命中率 · 复用系统提示</td></tr>
+            <tr><td><code>引擎 · 代码 5</code></td><td>KV 字节估算 · 带宽换算 · 批量迁移 · 临界判断</td><td>—</td><td>PD 分离 · Prefill/Decode 特征 · KV 传输 · 互联瓶颈</td></tr>
+            <tr><td><code>引擎 · 代码 6</code></td><td>路径定位 · grep · 类与方法检索</td><td>—</td><td>vLLM V1 · Scheduler · KVCacheManager · GPUModelRunner</td></tr>
             <tr><td><code>M5 · 代码 1</code></td><td>Triton kernel · program_id · tl.arange · mask · 行内归约 · rsqrt · 2 的幂对齐</td><td>归一化算子 · 数值对拍</td><td>—</td></tr>
             <tr><td><code>M5 · 代码 2</code></td><td>—</td><td>数值精度校验</td><td>—</td></tr>
             <tr><td><code>M5 · 代码 3</code></td><td>—</td><td>—</td><td>CUDA 工具链 · 版本匹配</td></tr>
@@ -7158,6 +7909,13 @@ if __name__ == "__main__":
       <li><strong>MM</strong> · LLaVA：图文指令微调参考实现 → <a href="https://github.com/haotian-liu/LLaVA" target="_blank" rel="noopener">https://github.com/haotian-liu/LLaVA</a></li>
       <li><strong>MM</strong> · vLLM 多模态输入文档 → <a href="https://docs.vllm.ai/en/latest/features/multimodal_inputs.html" target="_blank" rel="noopener">https://docs.vllm.ai/en/latest/features/multimodal_inputs.html</a></li>
       <li><strong>MM</strong> · VLMEvalKit：多模态评测工具 → <a href="https://github.com/open-compass/VLMEvalKit" target="_blank" rel="noopener">https://github.com/open-compass/VLMEvalKit</a></li>
+      <li><strong>MD</strong> · Qwen2.5 技术报告 → <a href="https://arxiv.org/abs/2412.15115" target="_blank" rel="noopener">https://arxiv.org/abs/2412.15115</a></li>
+      <li><strong>MD</strong> · LLaMA 论文 → <a href="https://arxiv.org/abs/2302.13971" target="_blank" rel="noopener">https://arxiv.org/abs/2302.13971</a></li>
+      <li><strong>MD</strong> · Mistral 7B 论文 → <a href="https://arxiv.org/abs/2310.06825" target="_blank" rel="noopener">https://arxiv.org/abs/2310.06825</a></li>
+      <li><strong>MD</strong> · DeepSeek-V2（MLA）→ <a href="https://arxiv.org/abs/2405.04434" target="_blank" rel="noopener">https://arxiv.org/abs/2405.04434</a></li>
+      <li><strong>EN</strong> · vLLM PagedAttention 论文 → <a href="https://arxiv.org/abs/2309.06180" target="_blank" rel="noopener">https://arxiv.org/abs/2309.06180</a></li>
+      <li><strong>EN</strong> · vLLM 设计文档（调度 / KV / 前缀缓存）→ <a href="https://docs.vllm.ai/en/latest/design/" target="_blank" rel="noopener">https://docs.vllm.ai/en/latest/design/</a></li>
+      <li><strong>EN</strong> · DistServe：PD 分离论文 → <a href="https://arxiv.org/abs/2401.09670" target="_blank" rel="noopener">https://arxiv.org/abs/2401.09670</a></li>
     </ol>
   </footer>
 

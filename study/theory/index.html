@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>AI Infra 算法与理论 · 41 节动手教程（Transformer + ML/DL 全解析）</title>
+<title>AI Infra 算法与理论 · 46 节动手教程（Transformer + ML/DL + 工程系统设计）</title>
 <link rel="stylesheet" href="./assets/style.css">
 </head>
 <body>
@@ -17,6 +17,7 @@
       <a href="#part-t">T Transformer</a>
       <a href="#part-m">M ML/DL</a>
       <a href="#part-c">C 系统</a>
+      <a href="#part-e">E 工程</a>
       <a href="#part-d">D 手撕</a>
       <a href="#cheatsheet">速查</a>
       <a href="#roadmap">路线</a>
@@ -25,15 +26,15 @@
 </header>
 
 <div class="hero">
-  <div class="kicker">AI Infra Theory · 41 Guided Lessons · Transformer + ML/DL</div>
+  <div class="kicker">AI Infra Theory · 46 Guided Lessons · Transformer + ML/DL + Engineering</div>
   <h1>算法与理论：<span class="grad">每节只做成一件事</span></h1>
   <p class="lede">
-    这不是一本用来“读完”的资料，而是一套 41 节的自学教程（含 10 节 Transformer 架构专题和 6 节 ML/DL 基础补全）。每节先给<strong>完整的知识讲解</strong>：把概念定义、公式推导、手算例子和常见误区一次讲透，目标是读完这一节不需要再查其他资料；讲解之后是一步一步的动手环节，每一步都有可运行代码、真实输出检查点和排查提示；最后的练习先让你自己写，再对答案。学完这本手册，你应该能算清显存与吞吐账，能白板手写 attention、softmax、LRU，并说清每一步为什么这样做。Part T 会把 Transformer 从分词、位置编码、Block、注意力变体到现代 LLM 参数账、MoE 与长上下文完整拆一遍；Part M 再补全 MLP/反向传播、CNN/RNN/ViT、评价指标、RLHF/PPO/GRPO、Scaling Law 与数据工程、生成模型基础。
+    这不是一本用来“读完”的资料，而是一套 46 节的自学教程（含 10 节 Transformer 架构专题、6 节 ML/DL 基础补全和 5 节工程实战与系统设计）。每节先给<strong>完整的知识讲解</strong>：把概念定义、公式推导、手算例子和常见误区一次讲透，目标是读完这一节不需要再查其他资料；讲解之后是一步一步的动手环节，每一步都有可运行代码、真实输出检查点和排查提示；最后的练习先让你自己写，再对答案。学完这本手册，你应该能算清显存与吞吐账，能白板手写 attention、softmax、LRU，并说清每一步为什么这样做。Part T 会把 Transformer 从分词、位置编码、Block、注意力变体到现代 LLM 参数账、MoE 与长上下文完整拆一遍；Part M 再补全 MLP/反向传播、CNN/RNN/ViT、评价指标、RLHF/PPO/GRPO、Scaling Law 与数据工程、生成模型基础；Part E 补上 PyTorch 工程、Triton/Nsight 算子验收和三个推理服务系统设计案例。
   </p>
   <div class="hero-meta">
-    <span class="chip">41 节 <strong>A 数学 / B 模型 / T Transformer / M ML-DL / C 系统 / D 手撕</strong></span>
+    <span class="chip">46 节 <strong>A 数学 / B 模型 / T Transformer / M ML-DL / C 系统 / E 工程 / D 手撕</strong></span>
     <span class="chip">每节 <strong>完整知识讲解 + 手算推导</strong></span>
-    <span class="chip">63 个示例 <strong>本机可跑、输出已实测</strong></span>
+    <span class="chip">68 个实测示例 <strong>+ 4 个 PyTorch/Triton 模板</strong></span>
     <span class="chip">每步带 <strong>检查点 + 排查提示</strong></span>
     <span class="chip">末尾附 <strong>速查卡 · 公式与数字</strong></span>
   </div>
@@ -81,6 +82,11 @@
     <a href="#c4">C4 · 调度：TTFT / TPOT 与连续批处理</a>
     <a href="#c5">C5 · 显存预算：6GB 能放几路并发</a>
     <a href="#c6">C6 · 验证：allclose 对拍与性能测量</a>
+    <a href="#e1">E1 · PyTorch 最小必需工程</a>
+    <a href="#e2">E2 · CUDA/Triton Profiling 与 RMSNorm 案例</a>
+    <a href="#e3">E3 · 系统设计 1：6GB 单卡容量规划与降级</a>
+    <a href="#e4">E4 · 系统设计 2：多 LoRA 多租户服务</a>
+    <a href="#e5">E5 · 系统设计 3：长上下文 / PD 分离 / 投机解码</a>
     <a href="#d1">D1 · 复杂度：选对容器避免 O(n²)</a>
     <a href="#d2">D2 · 模板：识别五个信号并写出来</a>
     <a href="#d3">D3 · 手撕：softmax / LN / attention / LRU</a>
@@ -110,7 +116,7 @@
       </div>
 
       <p>
-        先明确终点，再决定怎么走。学完这本手册，你应该能独立完成下面六件事——它们也是每一部分的“过关标准”：
+        先明确终点，再决定怎么走。学完这本手册，你应该能独立完成下面七件事——它们也是每一部分的“过关标准”：
       </p>
 
       <ol class="steps">
@@ -120,6 +126,7 @@
         <li><strong>验证自己的工作：</strong>用 fp32 参考实现 + <code>allclose</code> 对拍正确性，用 warmup + 多次重复计时报告性能，而不是说“我跑通了”。</li>
         <li><strong>拆解一个完整 Transformer：</strong>说清 tokenization、位置编码、Block（注意力 + MLP + 残差 + 归一化）的每个细节，解释 MHA/MQA/GQA/MLA、Pre-LN/Post-LN、SwiGLU、RoPE、三类架构与训练目标、MoE 和长上下文扩展，并能按一份 config 精确算出参数量和显存。</li>
         <li><strong>补齐 ML/DL 全景与训练方法：</strong>手推两层 MLP 反向传播；算 CNN/ViT 成本并说清 RNN/LSTM/Transformer 的取舍；正确使用分类/回归/LLM 评价指标；讲清 RLHF/PPO/GRPO/DPO 全流程与显存；用 <code>C≈6ND</code> 和 Chinchilla 做训练预算；理解 VAE/GAN/Diffusion/DiT 与多模态推理优化。</li>
+        <li><strong>工程落地与系统设计：</strong>写 PyTorch AMP/checkpoint/profiler/compile/export 训练与部署代码；写 Triton RMSNorm 做对拍、CUDA Event 计时和 Nsight 分析；能按容量规划、多 LoRA 多租户、长上下文/PD 分离/投机解码三个案例给出带数字和降级方案的完整设计。</li>
       </ol>
 
       <h3>开始前，先做完这个自检</h3>
@@ -6379,6 +6386,864 @@ for name, got in (("正确实现", scores_ref), ("忘缩放", scores_bug)):
 
       <p class="lesson-end"><strong>你现在能：</strong>用参考实现 + 误差指标准确验证一个实现，抓逻辑 bug，并规范地测性能。下一部分练手撕：复杂度和五个模板、AI 岗高频题、面试表达。</p>
     </section>
+    <section id="part-e">
+      <h2>Part E · 工程实战与系统设计：把知识变成能交付的结果</h2>
+      <p>
+        前面 A/B/T/M/C 板块把数学、模型、Transformer、ML/DL 基础和系统算账讲完了。E 部分专门补“真正上手干活和面试系统设计”的三块：PyTorch 工程里绕不开的 AMP、autograd、gradient checkpointing、profiler 和导出接口；CUDA/Triton 算子怎么用对拍 + 计时 + Nsight 做出可复现的优化证据；以及三个推理服务系统设计案例——6GB 单卡容量规划与降级、多 LoRA 多租户服务、长上下文/PD 分离/投机解码取舍。每一节仍然给完整知识讲解、代码/清单和练习。
+      </p>
+      <p><strong>阶段过关标准：</strong>能写一个带 AMP、gradient checkpointing、AdamW、profiler、compile/export 的 PyTorch 训练片段并解释每一行的作用；能写一个 Triton RMSNorm kernel，用 fp32 参考做对拍、用 CUDA Event 测中位数、算出 achieved bandwidth 并用 Nsight 指标判断是否 memory-bound；能对着 6GB 卡/多 LoRA/长上下文三个场景，从需求、假设、显存/算力账、配置、降级和取舍完整讲出方案。</p>
+    </section>
+
+    <section id="e1">
+      <h2><span class="sec-num">E1</span>PyTorch 最小必需工程：autograd、AMP、checkpoint、profiler 与导出接口</h2>
+
+      <div class="goal">
+        <div class="g-item"><span class="g-label">学完你能</span><p>写出规范的 PyTorch 训练循环；解释 autograd/梯度累加；正确使用 bf16 AMP、fp16 GradScaler、gradient checkpointing、profiler、torch.compile 与 state_dict/export/ONNX/safetensors 接口。</p></div>
+        <div class="g-item"><span class="g-label">前置</span><p>A3 反向传播；B2 优化器与混合精度显存；C6 对拍与计时；T7 训练稳定性。</p></div>
+        <div class="g-item"><span class="g-label">本节产出</span><p>两段可放入你本地环境的 PyTorch 工程模板（本机无 torch 未执行，已做语法校验）+ 一次激活显存/AMP 字节数计算。</p></div>
+      </div>
+
+      <div class="warmup">
+        <div class="hd">开始前先猜</div>
+        <p>bf16/gpu AMP 和 fp16/gpu AMP，哪一个通常需要 <code>GradScaler</code>？gradient checkpointing 用计算换什么？<code>torch.compile</code> 第一次调用为什么特别慢？</p>
+        <details class="answer">
+          <summary>看答案</summary>
+          <p>fp16 范围小、容易下溢，通常需要 GradScaler（放大 loss/梯度）；bf16 指数位多、范围同 fp32，一般不需要。gradient checkpointing 不保存中间激活，反向时重算前向，用额外计算换显存。torch.compile 第一次会捕获计算图、编译/优化 kernel 并缓存，编译时间算在第一次里，所以测性能前要先 warmup。</p>
+        </details>
+      </div>
+
+      <div class="lecture">
+        <h3>知识讲解：PyTorch 训练与部署中必须掌握的工程机制</h3>
+
+        <h4>1. autograd、计算图与训练循环里的常见坑</h4>
+        <p>
+          PyTorch 默认会为带 <code>requires_grad=True</code> 的张量记录运算过程，构建动态计算图；调用 <code>loss.backward()</code> 后，梯度按链式法则反传并累加到每个参数的 <code>.grad</code> 上。因此每个训练 step 的标准写法是：<code>optimizer.zero_grad(set_to_none=True)</code> 清空旧梯度 → 前向算 loss → <code>loss.backward()</code> → <code>optimizer.step()</code>。不调用 <code>zero_grad</code> 会让梯度累加（这正是梯度累积要利用的特性，但普通训练会错）；<code>set_to_none=True</code> 把 grad 置空而不是写 0，省一点显存和清零开销。几个易踩的坑：
+        </p>
+        <ul>
+          <li><strong>梯度累积</strong>：想用大 batch 但显存不够，可循环 k 次小 batch 前向/反向、每次 loss 除以 k，最后只调用一次 <code>optimizer.step()</code> 和 <code>zero_grad</code>；等效 batch 变大，但注意 BatchNorm/学习率/训练步数要相应调整。</li>
+          <li><strong>推理/eval</strong>：用 <code>model.eval()</code> 关闭 dropout、切换 BN 的 running stats；用 <code>with torch.no_grad():</code> 或 <code>torch.inference_mode()</code> 不建计算图、省显存和计算；训练完恢复 <code>model.train()</code>。</li>
+          <li><strong>不要随意 in-place 修改参与反向的张量</strong>（如直接 <code>x += ...</code>），可能破坏保存的中间值或触发 autograd 报错；需要修改时用非原地操作或 <code>detach</code>。</li>
+          <li><strong><code>.item()</code>/<code>.detach()</code></strong> 会从计算图断开，打印 loss 用 <code>loss.item()</code> 没问题，但不能拿它的结果继续反传；<code>state_dict()</code> 存的是参数/缓冲区张量（不含优化器状态），训练中断续训还要保存 optimizer、scheduler、step，并注意加载时 <code>map_location</code>。</li>
+          <li><strong>nan/inf</strong>：llm 训练常见 loss spike，先检查数据、lr、fp16 溢出和注意力 logits；梯度裁剪 <code>torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)</code> 兜底（B4/T7）。</li>
+        </ul>
+
+        <h4>2. 混合精度 AMP：bf16 autocast 与 fp16 GradScaler</h4>
+        <p>
+          AMP（Automatic Mixed Precision）让大部分矩阵乘/卷积用 bf16 或 fp16 计算以利用 Tensor Core、降低显存与带宽，同时保留一部分对数值敏感的运算（softmax、归一化、loss、累加等）用 fp32。PyTorch 的用法是包一层上下文：<code>with torch.autocast(device_type="cuda", dtype=torch.bfloat16): loss = model(x)...</code>，然后正常 <code>loss.backward()</code> 和 <code>optimizer.step()</code>；权重在优化器里通常保留 fp32 master（A6/B2）。两种 dtype 的区别：
+        </p>
+        <ul>
+          <li><strong>bf16</strong>：指数 8 位、范围同 fp32，数值稳、不易下溢，新 GPU（Ampere 及以后）训练默认首选；一般不需要 GradScaler。</li>
+          <li><strong>fp16</strong>：尾数 10 位精度更高但范围小，小梯度容易下溢成 0；需要用 <code>GradScaler</code>：<code>scaler.scale(loss).backward()</code> → <code>scaler.step(optimizer)</code> → <code>scaler.update()</code>。scaler 动态调整 scale 因子，并检测 inf/NaN 跳过坏 step。混合精度下若 loss 变 NaN，先检查 scale 是否过大、是否把关键归约/softmax 也放进了低精度；不是所有算子都适合低精度。</li>
+        </ul>
+        <p>
+          注意 autocast 只改变部分算子内部的计算 dtype，不会自动把模型参数变成 bf16（参数仍按定义 dtype 保存，autocast 时临时转换）；模型权重保存成 bf16 是另一件事（推理/ZeRO 等），不要混淆。AMP 显存收益来自激活/计算用低精度，而每参数训练状态仍是 B2 的 16 字节左右（不含激活）。
+        </p>
+
+        <h4>3. Gradient Checkpointing（激活重计算）</h4>
+        <p>
+          反向传播需要前向的中间激活（A3），层数/序列/批次大时激活显存是训练大头。Gradient checkpointing 的做法是：前向时对一段层（比如一个 Block）只保存输入不保存中间激活；反向传到这段时，重新用保存的输入执行一次前向得到中间激活再算梯度。它用约多 30% 的计算换显存大幅下降，是长序列训练和大模型微调的标准手段。PyTorch 用法：<code>from torch.utils.checkpoint import checkpoint</code>，在训练时对模块调用 <code>x = checkpoint(block, x, use_reentrant=False)</code>（<code>use_reentrant=False</code> 是新版推荐，兼容性和性能更好）；推理时不要开启。注意：
+        </p>
+        <ul>
+          <li>checkpoint 要求输入至少有一个需要梯度（或设置 <code>use_reentrant</code>/输入 requires_grad），否则可能不触发重计算；在 <code>torch.no_grad()</code> 下没有意义。</li>
+          <li>粒度选择：每 k 层存一个边界。k 太小（每层都 checkpoint）反而因为额外保存边界和重算开销没有收益；本节的示例计算中，每层激活 0.8GB、28 层原始 22.4GB，每 1 层 checkpoint 保存约 23.2GB（比原始还多），每 4 层 checkpoint 降到 6.4GB，每 7 层降到 4.0GB——说明要合理分组，且真实数字要按模型/batch/序列实测。</li>
+          <li>重算会带来额外前向计算，可能降低吞吐；有时和 FlashAttention、offload、ZeRO 一起用，按显存—吞吐曲线权衡。</li>
+        </ul>
+
+        <h4>4. Profiler、计时和编译：找到真正的瓶颈</h4>
+        <p>
+          <code>torch.profiler</code> 可以同时采集 CPU 和 GPU 事件、张量形状和显存分配：<code>profile(activities=[ProfilerActivity.CPU, ProfilerActivity.CUDA], record_shapes=True, profile_memory=True)</code>，配合 <code>record_function("forward")</code> 打标签，查看 <code>key_averages().table(sort_by="cuda_time_total")</code> 找耗时最多的算子/算子组，或用 <code>export_chrome_trace("trace.json")</code> 在 Chrome tracing / Perfetto 里看时间线（kernel 间隙、拷贝、同步、空闲）。常见发现：大量小 kernel 启动开销、隐式 dtype 转换、CPU 端 Python 循环/数据加载瓶颈、不必要的 <code>contiguous()</code>/拷贝、显存分配峰值。Profiler 会有额外开销，不要用它测绝对性能；测性能用 CUDA Event/专门 benchmark 并遵循 C6 的 warmup、重复、同步和统计方法。
+        </p>
+        <p>
+          <code>torch.compile(model)</code>（PyTorch 2.x）通过捕获计算图做算子融合、内存规划、Triton/inductor 代码生成，减少 Python 开销和中间访存；常用 <code>torch.compile(model, mode="max-autotune")</code> 等。第一次调用包含捕获/编译/autotune，非常慢，必须先 warmup 再测性能；动态形状或控制流变化会触发重编译/guard，生产环境要固定输入形状或使用 dynamic shapes 选项。注意 compile 不是万能的，对已经高度优化的大算子或通信瓶颈收益有限，要 profile 后再决定。PyTorch 自带 profiler 适合看整体时间线；更细的 CUDA 分析用 Nsight Systems（系统/时间线）和 Nsight Compute（单 kernel 指标，E2 详述）。
+        </p>
+
+        <h4>5. 导出与部署接口：模型怎么交给推理引擎和框架</h4>
+        <p>
+          训练和部署之间需要一个干净的交付格式。常见层次：
+        </p>
+        <ul>
+          <li><strong>state_dict / safetensors</strong>：保存模型权重张量（不含 Python 类定义）。<code>torch.save(model.state_dict(), "model.pt")</code> 用 pickle，加载需要同一套模型类/代码；<code>safetensors</code> 只存张量、不执行任意代码、加载更安全更快，是 Hugging Face/vLLM 等主流权重格式。保存前注意 <code>model.state_dict()</code> 在 DDP/FSDP/ZeRO 下可能是分片或带前缀的，需按训练框架的合并方式处理；加载时 <code>load_state_dict(..., strict=...)</code> 检查 key/形状。</li>
+          <li><strong>torch.compile</strong>：主要是运行时图优化，不是序列化格式；可以导出编译产物/使用 AOT 工具，但通常仍需运行环境。</li>
+          <li><strong>torch.export</strong>（PyTorch 2.x）：把模型和示例输入追踪成 <code>ExportedProgram</code>，去除 Python 控制流、得到可移植的图，适合后续转换/优化/部署；需要满足可追踪约束（无数据依赖的控制流、动态形状用 dynamic_dim 标记等）。</li>
+          <li><strong>ONNX</strong>：跨框架通用交换格式，<code>torch.onnx.export(model, inputs, "model.onnx", opset_version=17, dynamic_axes=...)</code>（需要 onnx/onnxruntime 等）；注意动态 batch/seq、自定义算子（attention 变体、RoPE、RMSNorm 等）可能在导出/转换中不受支持或需要插件；TorchScript 是较旧的序列化方式，新项目优先 export/_dynamo 生态或直接交给推理引擎加载 safetensors。</li>
+          <li><strong>推理引擎格式</strong>：vLLM/SGLang/TensorRT-LLM/llama.cpp 等通常直接加载 HuggingFace safetensors + config（有时提前做量化：GPTQ/AWQ/FP8/GGUF）；部署前要 <code>model.eval()</code>、<code>torch.inference_mode()</code>，确认 tokenizer/chat template、max_position、dtype、KV cache 和 batch 配置一致。保存和导出后做一个数值对齐：同一输入下 PyTorch 原模型和导出模型/推理引擎的 logits 误差在容差内（A6/C6）。</li>
+        </ul>
+      </div>
+
+      <h3>第 1 步 · 看一个规范的 PyTorch 训练模板（AMP + checkpoint + AdamW）</h3>
+
+      <p>
+        下面的代码是训练一个极小 Transformer 风格模型的完整片段，包含：<code>nn.Module</code>、Embedding、Block、LM head、<code>checkpoint</code>、bf16 autocast、AdamW、<code>zero_grad(set_to_none=True)</code> 和 loss 打印。<strong>注意：本机没有安装 PyTorch/GPU，以下两段 PyTorch 代码只做了语法检查，没有在本页伪造运行输出；请在有 torch 的环境运行并按检查点核对。</strong>
+      </p>
+
+      <figure class="code">
+        <figcaption><span class="code-file">e1_pytorch_train.py</span><span class="tag">需 PyTorch 环境</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>import torch
+import torch.nn as nn
+from torch.utils.checkpoint import checkpoint
+
+torch.manual_seed(0)
+device = "cuda" if torch.cuda.is_available() else "cpu"
+
+class Block(nn.Module):
+    def __init__(self, d=256):
+        super().__init__()
+        self.norm = nn.LayerNorm(d)
+        self.fc1 = nn.Linear(d, 4 * d)
+        self.fc2 = nn.Linear(4 * d, d)
+    def forward(self, x):
+        h = torch.nn.functional.gelu(self.fc1(self.norm(x)))
+        return x + self.fc2(h)
+
+class TinyLM(nn.Module):
+    def __init__(self, vocab=128, d=256, n_layer=4):
+        super().__init__()
+        self.emb = nn.Embedding(vocab, d)
+        self.blocks = nn.ModuleList([Block(d) for _ in range(n_layer)])
+        self.head = nn.Linear(d, vocab)
+    def forward(self, ids, use_ckpt=False):
+        x = self.emb(ids)
+        for blk in self.blocks:
+            if use_ckpt and self.training:
+                x = checkpoint(blk, x, use_reentrant=False)
+            else:
+                x = blk(x)
+        return self.head(x)
+
+model = TinyLM().to(device)
+opt = torch.optim.AdamW(model.parameters(), lr=1e-3, weight_decay=0.01)
+ids = torch.randint(0, 128, (4, 32), device=device)
+target = torch.randint(0, 128, (4, 32), device=device)
+
+for step in range(2):
+    opt.zero_grad(set_to_none=True)
+    with torch.autocast(device_type=device, dtype=torch.bfloat16,
+                        enabled=(device == "cuda")):
+        logits = model(ids, use_ckpt=True)
+        loss = nn.functional.cross_entropy(logits.view(-1, logits.size(-1)),
+                                           target.view(-1))
+    loss.backward()
+    opt.step()
+    print("step", step, "loss", round(loss.item(), 4))</code></pre>
+      </figure>
+
+      <div class="checkpoint"><span class="cp">检查点</span>在有 torch 的环境运行后：程序应打印两行 <code>step 0/1 loss ...</code> 且 loss 是有限数（只有随机数据，不要求下降）；把 <code>use_ckpt=True</code> 改成 <code>False</code> 再用 <code>torch.cuda.max_memory_allocated()</code> 对比，应看到 checkpoint 降低峰值显存、但步时间可能变长。<strong>对不上怎么办：</strong>如果报 <code>AttributeError: autocast</code>，检查 PyTorch 版本较旧（旧版是 <code>torch.cuda.amp.autocast</code>）；如果 CPU 上运行报 dtype 不支持，把 <code>enabled=(device=="cuda")</code> 设为 False；如果 checkpoint 报输入不需要梯度，检查输入/参数是否 <code>requires_grad=True</code>，以及是否在 <code>torch.no_grad()</code> 中调用；如果显存不降反升，参考本节的记忆粒度例子（checkpoint 不是每层都值得）。</div>
+
+      <h3>第 2 步 · Profiler、compile 和导出接口模板</h3>
+
+      <p>
+        这段代码承接上一段的 <code>model</code> 和 <code>ids</code>，演示如何用 profiler 抓时间线、用 compile 做图优化、以及 state_dict/export/ONNX 的导出入口。重点是知道每个接口解决什么问题、上线前要验证什么，而不是死记 API。
+      </p>
+
+      <figure class="code">
+        <figcaption><span class="code-file">e1_profile_export.py</span><span class="tag">需 PyTorch 环境</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code># 承接上一段的 model / ids（或换成你自己的 nn.Module）
+import torch
+from torch.profiler import profile, ProfilerActivity, record_function
+
+# 1) profiler：先 warmup，再采集；导出 chrome trace 在 chrome://tracing 打开
+for _ in range(3):
+    model(ids)
+if torch.cuda.is_available():
+    torch.cuda.synchronize()
+with profile(activities=[ProfilerActivity.CPU, ProfilerActivity.CUDA],
+             record_shapes=True, profile_memory=True) as prof:
+    with record_function("forward"):
+        logits = model(ids)
+    logits.sum().backward()
+sort_key = "cuda_time_total" if torch.cuda.is_available() else "cpu_time_total"
+print(prof.key_averages().table(sort_by=sort_key, row_limit=10))
+prof.export_chrome_trace("trace.json")
+
+# 2) torch.compile：图捕获 + 算子融合；先 warmup 避免把编译时间算进性能
+compiled = torch.compile(model)
+for _ in range(3):
+    compiled(ids)
+out = compiled(ids)
+
+# 3) 保存/导出接口
+torch.save(model.state_dict(), "model.pt")          # 训练权重
+# from safetensors.torch import save_file
+# save_file(model.state_dict(), "model.safetensors")  # 推理/跨框架常用
+ep = torch.export.export(model, (ids,))              # PyTorch 2.x 可导出程序
+print(ep)
+# ONNX（需 onnx 包）：
+# torch.onnx.export(model, (ids,), "model.onnx", opset_version=17,
+#                   input_names=["ids"], dynamic_axes={"ids": {1: "seq"}})</code></pre>
+      </figure>
+
+      <div class="checkpoint"><span class="cp">检查点</span>在有 GPU/PyTorch 的环境里：profiler 表格应列出矩阵乘/LayerNorm/CrossEntropy 等算子及耗时占比，并生成 <code>trace.json</code> 可在 Chrome/Perfetto 打开看到 GPU kernel 时间线；<code>compiled(ids)</code> 的输出形状应与 <code>model(ids)</code> 相同、数值误差在合理范围；<code>torch.export</code> 能打印出 <code>ExportedProgram</code>（若模型有数据相关控制流可能报错，需要简化或标记动态维）。<strong>对不上怎么办：</strong>CPU 环境下没有 CUDA 活动，把 activities 只留 CPU；<code>torch.export</code> 报不支持算子/动态形状，先查可追踪性文档或用 <code>torch.export.Dim</code> 指定动态维；ONNX 导出报自定义算子缺失，考虑用支持该算子的推理引擎直接从 safetensors 加载，或替换成标准算子。</div>
+
+      <h3>第 3 步 · 算一遍 AMP/checkpoint 的显存账</h3>
+
+      <p>
+        下面的纯 Python 计算不依赖 torch，可以本机运行：先复习 1.54B 模型混合精度 Adam 的训练状态 24.6GB；再用“每层激活 0.8GB、共 28 层”的示例对比不同 checkpoint 粒度保存的激活量；最后对比单层 <code>Linear(1536,8960)</code> 的 bf16 与 fp32 权重显存。先预测每 4 层 checkpoint 保存多少。
+      </p>
+
+      <figure class="code">
+        <figcaption><span class="code-file">e1_memory_math.py</span><span class="tag">可运行</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code># 1) 混合精度 + Adam 训练状态：每参数 16 字节
+N = 1.54e9
+train_gb = N * 16 / 1e9
+print("1.54B 模型训练状态:", round(train_gb, 1), "GB")
+
+# 2) 梯度检查点：每 k 层只保存一个边界激活（示例假设每层激活 0.8GB）
+L = 28
+per_layer_act = 0.8
+for k in (1, 4, 7):
+    stored = (L // k + 1) * per_layer_act
+    print(f"每 {k} 层存一个边界: 激活约 {stored:.1f} GB（原始 {L * per_layer_act:.1f} GB）")
+
+# 3) 单层 Linear 的 bf16 与 fp32 显存对比
+params = 1536 * 8960
+print("Linear(1536,8960): bf16", round(params * 2 / 1024 / 1024, 2),
+      "MB; fp32", round(params * 4 / 1024 / 1024, 2), "MB")</code></pre>
+      </figure>
+
+      <div class="output">1.54B 模型训练状态: 24.6 GB
+每 1 层存一个边界: 激活约 23.2 GB（原始 22.4 GB）
+每 4 层存一个边界: 激活约 6.4 GB（原始 22.4 GB）
+每 7 层存一个边界: 激活约 4.0 GB（原始 22.4 GB）
+Linear(1536,8960): bf16 26.25 MB; fp32 52.5 MB</div>
+
+      <div class="checkpoint"><span class="cp">检查点</span>应输出训练状态 <code>24.6 GB</code>，checkpoint 每 1/4/7 层激活 <code>23.2/6.4/4.0 GB</code>，Linear 权重 bf16 <code>26.25 MB</code>、fp32 <code>52.5 MB</code>。<strong>对不上怎么办：</strong>24.6 是把 bf16 权重/梯度 + fp32 master + m + v 按 16 字节算的（不含激活）；每 1 层存边界反而比原始 28 层多（因为多了输入边界且每层额外保存），说明 checkpoint 要按段分组；bf16 是 2 字节、fp32 是 4 字节，MB 按 1024² 换算。</div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv">练习</span>先算再展开</div>
+        <div class="ex-body">
+          <ol class="tasks">
+            <li>在 <code>e1_pytorch_train.py</code> 里把 bf16 autocast 改成 fp16 + <code>GradScaler</code> 的写法：写出 <code>scaler = torch.amp.GradScaler("cuda")</code> 和 <code>scale/backward/step/update</code> 四步的位置；思考为什么 bf16 不需要。</li>
+            <li>在训练循环里加梯度累积：把 batch 切成 4 个 micro-batch，loss 除以 4，累积 4 次后 step/zero_grad；写出等效全局 batch 大小和梯度尺度。</li>
+            <li>给 <code>e1_profile_export.py</code> 加 <code>record_function("attn")</code>/<code>record_function("mlp")</code> 标签（需要把 Block 拆开或手动标注），思考 profiler 表格里你想看哪几列、如何用 chrome trace 判断是否有 kernel 空洞/CPU 瓶颈。</li>
+            <li>如果 24GB 卡上 7B 模型训练报 OOM，列出你会按什么顺序尝试的办法（至少 5 个），并说明各自省的是权重/优化器状态还是激活/临时显存。</li>
+          </ol>
+          <details class="answer">
+            <summary>对答案与解析</summary>
+            <p><strong>①</strong> 在循环前创建 scaler（仅 cuda/fp16 时）；autocast 里算 loss；然后 <code>scaler.scale(loss).backward()</code>、<code>scaler.step(opt)</code>、<code>scaler.update()</code>，<code>zero_grad</code> 放前面。bf16 与 fp32 指数位相同、范围大，小梯度不会像 fp16 那样大量下溢，所以一般不需要缩放；fp16 范围小需要 scale 防下溢并跳过 inf step。</p>
+            <p><strong>②</strong> 对每个 micro-batch 前向算 <code>loss = loss / 4</code>，<code>loss.backward()</code> 累积梯度，不 step 不 zero；4 次后 <code>opt.step()</code>、<code>opt.zero_grad(set_to_none=True)</code>。等效全局 batch 变为原 batch×4；因为每次 loss 除以 4，最终梯度平均与一次大 batch 一致（前提是不同 micro-batch 分布类似）。</p>
+            <p><strong>③</strong> 标签按模块打点，表格看 cuda_time_total/cpu_time_total、调用次数、self vs total 时间、memory；chrome trace 看 GPU 是否连续、kernel 间是否有 CPU 发射空档、是否有显存拷贝/同步、某个 kernel 是否特别长。若 GPU 大量空闲等 CPU/数据，说明瓶颈在 Python/数据加载/同步而不是算力。</p>
+            <p><strong>④</strong> 可尝试：① 开 AMP（bf16）省激活/部分计算显存；② gradient checkpointing 省激活；③ 减小微观 batch/序列长度 + 梯度累积保持等效 batch；④ LoRA/冻结部分层减少梯度和优化器状态；⑤ ZeRO/FSDP/offload 分片权重/梯度/优化器状态；⑥ 8-bit 优化器或减小优化器状态；⑦ 清理不必要的缓存/中间张量/避免保留计算图；⑧ 检查是否用了不必要的大临时缓冲。各项省的类别不同，要按实际显存 profile 选择。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv">自测</span>合上页面口述</div>
+        <div class="ex-body">
+          <ol>
+            <li>写出一个规范训练步的四步，并解释 <code>zero_grad(set_to_none=True)</code>、梯度累积、<code>detach</code>/<code>torch.no_grad</code> 的作用。</li>
+            <li>bf16 AMP 和 fp16 AMP 的区别是什么？GradScaler 何时需要、怎么用？</li>
+            <li>gradient checkpointing 的原理、收益和代价是什么？profiler、compile、export/ONNX/safetensors 各自解决什么问题？</li>
+          </ol>
+          <details class="answer">
+            <summary>查看答案与解析</summary>
+            <p><strong>①</strong> zero_grad → 前向算 loss → backward → optimizer.step。zero_grad 清掉上一步梯度避免累加错；梯度累积是有意累加多个 micro-batch 的梯度再 step；detach/no_grad 切断计算图/不记录梯度，用于推理、打印、冻结部分计算。</p>
+            <p><strong>②</strong> bf16 范围同 fp32、训练稳、通常不需要 scaler；fp16 精度高但范围小、梯度易下溢，需要 GradScaler 放大 loss、反向后 unscale、检测 inf 跳过 step 并更新 scale。autocast 负责算子 dtype 选择，不是所有算子都低精度。</p>
+            <p><strong>③</strong> checkpoint 前向只存段边界、反向重算前向，省激活显存但增加计算；profiler 找 CPU/GPU 时间和显存热点；torch.compile 做图捕获+融合/代码生成但首次编译慢需 warmup；state_dict/safetensors 存权重，torch.export/ONNX 导出可移植图，推理引擎加载 safetensors/config 并做量化/服务部署；导出后要做数值对拍。</p>
+          </details>
+        </div>
+      </div>
+
+      <p class="lesson-end"><strong>你现在能：</strong>写出规范的 PyTorch 训练/混合精度/激活重计算/性能分析/导出模板，并解释每个接口的用途和坑。下一节进入 GPU 算子实战：Triton RMSNorm + 对拍 + 计时 + Nsight 指标。</p>
+    </section>
+
+    <section id="e2">
+      <h2><span class="sec-num">E2</span>CUDA/Triton Profiling 与验收实战：以 RMSNorm 融合 kernel 为例</h2>
+
+      <div class="goal">
+        <div class="g-item"><span class="g-label">学完你能</span><p>写出 Triton RMSNorm kernel；用 fp32 参考做对拍；用 CUDA Event 测中位数、算 achieved bandwidth 并与 roofline 对比；用 Nsight 指标判断 memory-bound/瓶颈，形成可复现的优化报告。</p></div>
+        <div class="g-item"><span class="g-label">前置</span><p>C2 GPU 执行模型；C6 对拍与计时；B3 RMSNorm；E1 PyTorch 基础。</p></div>
+        <div class="g-item"><span class="g-label">本节产出</span><p>一个可执行的理论流量计算（可本机跑）+ 两份需 GPU 的 Triton/benchmark 代码模板 + 一份 Nsight/验收清单。</p></div>
+      </div>
+
+      <div class="warmup">
+        <div class="hd">开始前先猜</div>
+        <p>RMSNorm 输入 <code>x</code> 是 bf16，输出 <code>y</code> 也是 bf16，每个元素至少要读 2 字节、写 2 字节。如果 <code>x</code> 有 4096×1536 个元素，融合 kernel 的总 HBM 流量是多少 MB？在 192GB/s 带宽下理论时间是多少 ms？</p>
+        <details class="answer">
+          <summary>看答案</summary>
+          <p>元素数 <code>4096×1536 = 6,291,456</code>；每元素读+写 4 字节，总流量约 25.2MB；192GB/s 下理论时间约 <code>25.2e6/192e9 ≈ 0.131ms</code>。如果未融合实现需要多次读写中间张量（比如 12 字节/元素），流量约 75.5MB、理论 0.393ms，理论上限差 3 倍。</p>
+        </details>
+      </div>
+
+      <div class="lecture">
+        <h3>知识讲解：算子优化的 ROI、Triton 写法和验收/Profiling 方法论</h3>
+
+        <h4>1. 为什么算子优化先看访存：以 RMSNorm 为例</h4>
+        <p>
+          像 RMSNorm、LayerNorm、softmax、激活函数、元素级加法/量化这类算子，每个元素只做少量计算，计算强度（FLOPs/字节）很低，在 decode 或大模型推理中通常是 memory-bound（C1）。它们的性能几乎完全由“读了多少次显存、写了多少次显存、访问是否合并”决定。以 RMSNorm 为例：公式是 <code>y = x * rsqrt(mean(x²)+eps) * gamma</code>。如果用多个独立的 PyTorch eager 算子实现，会经历 <code>x.float()</code>、平方、求均值、除法/rsqrt、乘 gamma、转回 bf16 等多个 kernel，每一步都把中间张量写回显存再读出来；融合的 Triton/CUDA kernel 只用一次 kernel 完成：每个 program（一行）读出 x（bf16→fp32 在片上算平方和），在寄存器/共享内存里做归约得到均方根，再乘 gamma、写回 bf16 y，中间结果不落显存。理想情况下，流量从多次读写降到“读 x + 读 gamma（可缓存）+ 写 y”，大模型 hidden 维度下主要是读 x 和写 y 各 2 字节。
+        </p>
+        <p>
+          但理论加速是上限，不是保证：还要考虑 kernel 启动开销、grid 大小是否够填满 GPU、occupancy（每行一个 program 时如果行数少、GPU 空闲）、寄存器压力、scoreboard 等待、是否发射了多余的 dtype 转换、是否用了向量化访问、是否合并访存（行连续时按列连续读取自然合并）、以及 gamma 是否被重复从显存读取。所以流程必须是：<strong>先保证正确性 → 再测时间/带宽 → 用 profiler/Nsight 找真正的瓶颈 → 改一个变量再测</strong>，每一步都有数据记录。
+        </p>
+
+        <h4>2. Triton 写法要点（对照 CUDA 执行模型）</h4>
+        <p>
+          Triton 让你用 Python 语法写 GPU kernel：<code>@triton.jit</code> 装饰函数；启动时写 grid（例如 <code>[(n_rows,)]</code> 表示每行一个 program 实例）；在 kernel 里用 <code>tl.program_id(0)</code> 拿 program 编号，用 <code>tl.arange(0, BLOCK)</code> 生成列索引，<code>tl.load(ptr + offset, mask=mask, other=0.0)</code> 带越界掩码地加载，计算用 <code>tl.sum</code>/<code>tl.sqrt</code>，最后 <code>tl.store(..., mask=mask)</code> 写回。要点：
+        </p>
+        <ul>
+          <li><strong>BLOCK 与 mask：</strong>BLOCK 必须是 2 的幂（如 <code>triton.next_power_of_2(n_cols)</code>）；当 n_cols 不是 2 的幂时，超出列要用 mask 屏蔽 load/store 并给 load 填 <code>other=0.0</code>，但均值分母必须仍用真实 <code>n_cols</code>（否则会把 mask 出来的 0 也算进平均，结果偏小）。</li>
+          <li><strong>精度：</strong>归约（平方和、均值）用 fp32 累加，避免 bf16/fp16 精度损失；<code>eps</code> 放在 sqrt 里面（<code>1/sqrt(mean + eps)</code>），不要放在外面；输出转回输入 dtype（bf16/fp16）写回。gamma 的 dtype 也要处理好，乘的时候提升到 fp32 再转回。</li>
+          <li><strong>访存与布局：</strong>输入保证 contiguous，按行 stride 访问；<code>tl.program_id(0)</code> 对应行，列维用 <code>tl.arange</code>，同一 warp 的线程访问连续列，天然合并访存。若输入可能非连续，先在 Python 侧 <code>contiguous()</code> 或把 stride 传进来（像示例传递 stride_x/stride_y）。</li>
+          <li><strong>并行度：</strong><code>num_warps</code>（如 4/8）和 grid 大小影响 occupancy；行数很少时可以一个 program 处理多行或用 2D grid；hidden 维度特别大（如 128k）不能一次放进一个 BLOCK/Triton 限制时，需要分块处理一行的归约（多 program 归约或分段归约），这时会多一些跨 block 同步/两阶段设计。</li>
+          <li><strong>对照 CUDA：</strong>在 CUDA 中对应实现是：一个 block 处理一行，block 内多个线程分别读连续元素、各自累加平方和，再用 warp shuffle/共享内存做 block 内归约得到总和，计算 rsqrt，每个线程写回自己的元素；需要 <code>__shared__</code>、<code>__syncthreads()</code>、注意寄存器及 occupancy。Triton 自动生成这些底层细节，但你要理解它对应的硬件行为（C2）才能调好参数。</li>
+        </ul>
+
+        <h4>3. 验收：正确性对拍 + 性能测量 + 证据链</h4>
+        <p>
+          <strong>正确性（先做，不要跳过）：</strong>用高精度参考实现（fp32 手动算 RMSNorm 或 PyTorch 官方实现）在相同输入上算 ref；比较 dtype/shape、最大绝对误差、相对 L2 误差，并用 <code>torch.allclose(got.float(), ref, rtol=..., atol=...)</code> 断言。bf16 输出与 fp32 参考比较时容忍度要按 dtype 合理设（比如 rtol=1e-2、atol=1e-2），但不要为了过而放宽到掩盖逻辑错误。边界测试：行数少/多、<code>n_cols</code> 不是 2 的幂（如 1000、1536、4097）、全 0/极小值（验证 eps）、极大值、非连续输入（transpose 后）、bf16/fp16/fp32、是否有 NaN/Inf。所有测试固定 seed 并用 pytest/脚本可重复运行。
+        </p>
+        <p>
+          <strong>性能：</strong>先 warmup（触发 JIT 编译/缓存加载/显存分配），再用 CUDA Event（<code>start.record(); fn(); end.record(); torch.cuda.synchronize()</code>）重复多次（如 100 次）取中位数或最小值；不要用未同步的 CPU 计时，也不要只跑一次。对比 baseline（例如 PyTorch eager 多算子版本）和融合 kernel，报告输入形状、dtype、硬件、warmup/iters、中位数；计算 <strong>achieved bandwidth = 必要读写字节 / 时间</strong>，与显卡理论带宽比较得到带宽利用率；与 roofline 理论时间比较，判断离上限还差多少。注意 kernel 启动开销对大 kernel 小、对小 shape 可能占主导；batch/行数变化会影响 GPU 利用率。
+        </p>
+        <p>
+          <strong>Profiling 工具链：</strong>① <code>torch.profiler</code>：看整体哪些算子耗时、是否有多个 kernel/拷贝；② <strong>Nsight Systems（nsys）</strong>：时间线，看 CPU 调度、GPU 空闲、kernel 重叠、拷贝、同步；命令如 <code>nsys profile -o trace python bench.py</code>；③ <strong>Nsight Compute（ncu）</strong>：单 kernel 深入指标，如 DRAM/L2 throughput、achieved occupancy、寄存器数、sm__throughput、dram__bytes、warp stall 原因（long scoreboard 等），命令如 <code>ncu --set full -o report python bench.py</code> 或针对 kernel 名过滤；④ Chrome trace/Perfetto 看 timeline。看指标时要结合 roofline：如果 DRAM throughput 接近峰值且 stalled on long scoreboard（等显存）说明 memory-bound，继续减少流量/提高合并；如果 occupancy 低/寄存器过多/分支发散则调整 BLOCK/num_warps/工作分配；如果 kernel 间有空隙或大量小 kernel，考虑融合/增大工作粒度/减少同步。
+        </p>
+
+        <h4>4. 一个真实案例的完整推理链（RMSNorm 融合）</h4>
+        <p>
+          假设基线是 PyTorch eager 的 RMSNorm：<code>x.float()</code> 转 fp32、平方、求 mean、加 eps 开方取倒数、乘 x、乘 gamma、转回 bf16——约多个 kernel 和多次中间读写。我们先算理论流量（e2_roofline_case.py）：4096×1536 元素，假设未融合每元素 12 字节（约 6 次 bf16 读写），融合后每元素 4 字节（读 x + 写 y），流量从约 75.5MB 降到 25.2MB，192GB/s 下理论时间从 0.393ms 降到 0.131ms，理论上限约 3 倍加速。实现 Triton fused RMSNorm 后，正确性对拍通过（最大误差很小/allclose True）；用 CUDA Event 测得融合版本时间 t_fused，算出 achieved GB/s = 25.2MB / t_fused；如果实测加速只有 1.5 倍而流量理论是 3 倍，就要检查：实际 baseline 可能没想象中那么多 kernel/编译器已经融合了部分操作；小 shape 下启动开销占比高；融合 kernel 的 occupancy/带宽利用率不足（BLOCK/num_warps/行数太少）；或者实际流量包含了 gamma/中间转换。最终报告应写清：硬件、shape/dtype、参考实现、误差、warmup/iters、中位数耗时、achieved bandwidth、与理论带宽/roofline 的差距、Nsight 指标和改进前后对比——这就是一份可被信任的 kernel 优化证据。
+        </p>
+        <p>
+          常见坑：忘记 mask/分母用了 BLOCK 导致误差；把 eps 放在 sqrt 外或写成负数；忘了保证输入 contiguous 却用错误 stride；在循环里每次分配输出显存（应复用/由调用方预分配）；只测一次就宣布加速；没有固定输入/种子导致对比不公平；使用 fp16/bf16 时归约精度不够；BLOCK 太大导致寄存器溢出或超过 Triton 限制；num_warps 未调优；只优化 kernel 时间但端到端被 Python/数据搬运拖慢。记住 C6 的原则：正确性先于性能，证据先于结论。
+        </p>
+      </div>
+
+      <h3>第 1 步 · 先算理论流量，知道优化天花板在哪</h3>
+
+      <p>
+        下面的脚本计算 RMSNorm 融合前后的 HBM 流量和理论时间。运行前先回答：如果理论加速上限只有 3 倍，实测加速 1.5 倍时你应该先怀疑什么（提示：baseline 实际做了几次读写？kernel 是否跑满带宽？启动开销/形状大小？）。
+      </p>
+
+      <figure class="code">
+        <figcaption><span class="code-file">e2_roofline_case.py</span><span class="tag">可运行</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code># RMSNorm 融合前后的显存流量对比（4096 token，hidden=1536，bf16）
+tokens = 4096 * 1536
+unfused_bpe = 2 * 6      # 假设未融合实现有 6 次 bf16 读写 = 12B/元素
+fused_bpe = 2 * 2        # 融合后：读 x(2B) + 写 y(2B)
+bw = 192e9               # 假设显存带宽 192 GB/s
+
+total_unfused = tokens * unfused_bpe
+total_fused = tokens * fused_bpe
+print("元素数:", tokens)
+print("未融合流量:", round(total_unfused / 1e6, 1), "MB  理论时间:",
+      round(total_unfused / bw * 1e3, 3), "ms")
+print("融合后流量:", round(total_fused / 1e6, 1), "MB  理论时间:",
+      round(total_fused / bw * 1e3, 3), "ms")
+print("理论加速上限:", round(unfused_bpe / fused_bpe, 1), "倍（实际还要扣开销）")</code></pre>
+      </figure>
+
+      <div class="output">元素数: 6291456
+未融合流量: 75.5 MB  理论时间: 0.393 ms
+融合后流量: 25.2 MB  理论时间: 0.131 ms
+理论加速上限: 3.0 倍（实际还要扣开销）</div>
+
+      <div class="checkpoint"><span class="cp">检查点</span>应输出元素数 <code>6291456</code>、未融合 <code>75.5 MB / 0.393 ms</code>、融合后 <code>25.2 MB / 0.131 ms</code>、理论上限 <code>3.0 倍</code>。<strong>对不上怎么办：</strong><code>unfused_bpe</code> 假设 6 次 bf16 访问（12B/元素）、融合是 4B/元素，如果你改了假设倍数会不同；MB 用 1e6、GB/s 用 192e9，时间换算成 ms 乘 1000；真实 GPU 带宽和实际读写次数要实测，不要把这个 3 倍当成必然结果。</div>
+
+      <h3>第 2 步 · 写 Triton RMSNorm kernel 与正确性/性能脚本（需 GPU）</h3>
+
+      <p>
+        <strong>下面两段是需要在有 GPU + Triton + PyTorch 的环境运行的代码，本机未安装 Triton/CUDA，只做了语法检查，没有伪造输出。</strong>先读懂每个参数和掩码的含义，再放到你的 GPU 环境（如 WSL2 + PyTorch/Triton）运行。
+      </p>
+
+      <figure class="code">
+        <figcaption><span class="code-file">e2_triton_rmsnorm.py</span><span class="tag">需 GPU + Triton</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>import torch
+import triton
+import triton.language as tl
+
+@triton.jit
+def rmsnorm_kernel(x_ptr, y_ptr, w_ptr, n_cols, eps,
+                   stride_x, stride_y, BLOCK: tl.constexpr):
+    row = tl.program_id(0)
+    cols = tl.arange(0, BLOCK)
+    mask = cols &lt; n_cols
+    x = tl.load(x_ptr + row * stride_x + cols, mask=mask, other=0.0).to(tl.float32)
+    w = tl.load(w_ptr + cols, mask=mask, other=1.0).to(tl.float32)
+    rstd = 1.0 / tl.sqrt(tl.sum(x * x, axis=0) / n_cols + eps)
+    y = (x * rstd * w).to(tl.bfloat16)
+    tl.store(y_ptr + row * stride_y + cols, y, mask=mask)
+
+def rmsnorm(x, w, eps=1e-6):
+    x = x.contiguous()
+    y = torch.empty_like(x)
+    n_rows, n_cols = x.shape
+    BLOCK = triton.next_power_of_2(n_cols)
+    rmsnorm_kernel[(n_rows,)](x, w, n_cols, eps, x.stride(0), y.stride(0),
+                              BLOCK=BLOCK, num_warps=8)
+    return y</code></pre>
+      </figure>
+
+      <figure class="code">
+        <figcaption><span class="code-file">e2_verify_bench.py</span><span class="tag">需 GPU + PyTorch/Triton</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>import torch
+from e2_triton_rmsnorm import rmsnorm     # 或把函数粘贴到同一个文件
+
+rows, cols = 4096, 1536
+x = torch.randn(rows, cols, device="cuda", dtype=torch.bfloat16)
+w = torch.randn(cols, device="cuda", dtype=torch.bfloat16)
+
+ref = (x.float() / torch.sqrt((x.float() ** 2).mean(-1, keepdim=True) + 1e-6)) * w.float()
+got = rmsnorm(x, w)
+err = (got.float() - ref).abs().max().item()
+print("max_abs_err:", round(err, 6),
+      " allclose:", torch.allclose(got.float(), ref, rtol=1e-2, atol=1e-2))
+
+def bench(fn, warmup=10, iters=100):
+    for _ in range(warmup):
+        fn()
+    torch.cuda.synchronize()
+    start, end = torch.cuda.Event(enable_timing=True), torch.cuda.Event(enable_timing=True)
+    times = []
+    for _ in range(iters):
+        start.record(); fn(); end.record()
+        torch.cuda.synchronize()
+        times.append(start.elapsed_time(end))
+    times.sort()
+    return times[len(times) // 2]
+
+t_fused = bench(lambda: rmsnorm(x, w))
+t_eager = bench(lambda: (x.float() / torch.sqrt((x.float() ** 2).mean(-1, keepdim=True) + 1e-6)) * w.float())
+print("fused_ms:", round(t_fused, 3), " eager_ms:", round(t_eager, 3),
+      " speedup:", round(t_eager / t_fused, 2))
+bytes_moved = x.numel() * 2 * 2           # 读 x + 写 y，bf16
+print("achieved_GBps:", round(bytes_moved / (t_fused * 1e-3) / 1e9, 1))</code></pre>
+      </figure>
+
+      <div class="checkpoint"><span class="cp">检查点</span>在 GPU 环境运行后：① <code>max_abs_err</code> 应在 bf16 精度可接受范围、<code>allclose</code> 为 True（若为 False 先别测性能）；② <code>fused_ms</code> 应明显小于 <code>eager_ms</code>（常见 1.5～4 倍，取决于 GPU 和基线实现），<code>speedup = eager_ms/fused_ms</code>；③ <code>achieved_GBps</code> 是有效读写字节除以时间，通常应接近显卡峰值带宽的一定比例（例如 60%～90%，具体看 shape/GPU）；④ 用 <code>ncu</code>/<code>torch.profiler</code> 看融合版本是否是一个 kernel、没有多余拷贝。<strong>对不上怎么办：</strong>allclose 失败先查 mask 和均值分母是否用了 n_cols、eps 是否在 sqrt 内、x/w 是否 fp32 计算后再转 bf16；如果融合版本没变快，检查 BLOCK/num_warps、输入是否 contiguous、是否小 shape 被启动开销主导、是否 baseline 已经被 PyTorch/编译器融合了；如果带宽利用率低，用 ncu 看 occupancy、寄存器、stall 和实际 DRAM bytes，必要时调 BLOCK/num_warps 或每 program 处理多行。</div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv">练习</span>先想再展开</div>
+        <div class="ex-body">
+          <ol class="tasks">
+            <li>把 <code>rows</code> 改成 4（很小），预测融合 kernel 的加速比为什么会下降。用什么办法提高小 shape 下的 GPU 利用率？</li>
+            <li>把 <code>cols</code> 改成 1000（不是 2 的幂）和 4097（超过常见 block 大小），预测需要改哪些地方？如果一行放不进一个 BLOCK，Triton kernel 怎么设计归约？</li>
+            <li>写一份验收报告模板：除 fused/eager 时间和 speedup 外，还必须记录哪些字段才能让别人复现？</li>
+            <li>给出 4 个 Nsight Compute 指标及其含义（如 DRAM throughput、achieved occupancy、long scoreboard stall、registers per thread），并说明如果它们是瓶颈你会调什么。</li>
+          </ol>
+          <details class="answer">
+            <summary>对答案与解析</summary>
+            <p><strong>①</strong> rows=4 时 grid 只有 4 个 program，远少于 GPU 可同时运行的 block 数，occupancy 很低、启动/调度开销相对大，加速比会下降甚至变慢。可以合并多行到一个 program、增大每行并行度/使用 2D grid、批量处理更大输入或改用 persistent kernel 提高并行度；性能测试要按实际 serving shape 测。</p>
+            <p><strong>②</strong> cols=1000：<code>next_power_of_2</code> 得 1024，当前逻辑可工作，靠 mask 屏蔽尾部；如果 Triton 限制或 hidden 太大（如 4097→4096/8192），可能需要分块处理一行：一个 program 负责一行的一段、用原子加/两阶段归约或每个 program 累加后通过临时数组第二次归一化；或者用 block=next_power_of_2 但注意寄存器和最大 BLOCK 限制。</p>
+            <p><strong>③</strong> 应记录：GPU 型号/驱动/CUDA/Triton/PyTorch 版本；输入 shape、dtype、layout/contiguous、随机种子、eps；参考实现与误差指标（max abs/relative、allclose rtol/atol）；warmup 次数、重复次数、统计量（中位数/最小值）、同步方式；baseline 的实现和是否同样 warmup；achieved bandwidth 与峰值/roofline 对比；Nsight/profiler 关键指标；是否包含 CPU 发射/内存分配；结论与限制。</p>
+            <p><strong>④</strong> DRAM throughput 高 → memory-bound，优化方向是减少流量/融合/合并访存/提高缓存复用；achieved occupancy 低 → 查寄存器数/共享内存/BLOCK/num_warps，调整资源；long scoreboard stalls 高 → 等全局内存延迟，增加 occupancy/预取/合并访问；registers per thread 高 → 可能限制 occupancy 或 spill，调整 block/每个线程工作量。此外还可看 L2 hit rate、warp execution efficiency、shared memory bank conflict 等。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv">自测</span>合上页面口述</div>
+        <div class="ex-body">
+          <ol>
+            <li>为什么 RMSNorm/LayerNorm/softmax 这类算子通常是 memory-bound？融合 kernel 如何省流量？</li>
+            <li>写出 Triton RMSNorm 的关键点（program/block/mask/精度/eps/contiguous）和常见 bug。</li>
+            <li>如何做一份可信的 kernel 验收与优化报告？profiler、nsys、ncu 分别看什么？</li>
+          </ol>
+          <details class="answer">
+            <summary>查看答案与解析</summary>
+            <p><strong>①</strong> 每元素计算量少、数据搬运多，算术强度低，下溢到带宽屋顶；融合把多个逐元素/归约操作合进一个 kernel，只读输入一次、写输出一次，中间结果留在寄存器/共享内存，减少 HBM 读写和 kernel 启动次数。</p>
+            <p><strong>②</strong> 每个 program 处理一行（grid=n_rows）、BLOCK=next_power_of_2(n_cols)、列索引 arange + mask 屏蔽越界、load x/w 提升到 fp32、平方和归约除以真实 n_cols、eps 放 sqrt 内、结果转回 bf16 写回；注意 contiguous/stride、全局 shape 限制和 num_warps。常见 bug：分母用 BLOCK、eps 位置错、mask 漏写导致越界、归约用低精度、非连续输入 stride 错、只测一次/未同步、误差超差不检查。</p>
+            <p><strong>③</strong> 先正确性（fp32 参考+误差/allclose+边界/非 2 幂/NaN/Inf），再性能（warmup、CUDA Event 重复取中位数、同步、固定 shape/dtype/baseline），算 achieved bandwidth vs roofline；torch.profiler 看算子耗时和调用次数，nsys 看整体时间线和 CPU-GPU 间隙，ncu 看单 kernel 的 DRAM/L2 吞吐、occupancy、寄存器、stall 原因；报告带全环境、输入、测量方法、误差、数据对比和结论。</p>
+          </details>
+        </div>
+      </div>
+
+      <p class="lesson-end"><strong>你现在能：</strong>用 Triton 写 RMSNorm kernel、做对拍和计时、算带宽并与 roofline 对照，还能用 Nsight 指标定位瓶颈。下一节开始三个推理服务系统设计案例，把 C/M/T 的账用到完整方案里。</p>
+    </section>
+
+    <section id="e3">
+      <h2><span class="sec-num">E3</span>系统设计案例 1：6GB 单卡跑 1.5B 在线推理——容量规划与降级</h2>
+
+      <div class="goal">
+        <div class="g-item"><span class="g-label">学完你能</span><p>按“需求→假设→显存账→并发/吞吐/延迟→配置→降级→监控”的框架，为一个给定 GPU 和 SLA 设计单体推理服务，并算出可支持 QPS 与扩容需求。</p></div>
+        <div class="g-item"><span class="g-label">前置</span><p>B6 KV 公式；C1 Roofline；C4 调度指标；C5 显存预算；T8 模型配置。</p></div>
+        <div class="g-item"><span class="g-label">本节产出</span><p>一份 6GB 卡 1.5B 模型的容量计算（5.1GB 可用、KV 预算 1.32GB、单请求 21MB、不同并发下 QPS/输出吞吐）+ 降级顺序。</p></div>
+      </div>
+
+      <div class="warmup">
+        <div class="hd">开始前先猜</div>
+        <p>模型 1.5B、bf16，每 token KV 28KB；请求 prompt 512、输出 256；实测 TPOT≈30ms、TTFT≈0.5s，如果 <code>max_num_seqs=8</code>，单请求延迟约多少秒？这 1 张卡每秒大约能服务多少个请求（QPS）？</p>
+        <details class="answer">
+          <summary>看答案</summary>
+          <p>延迟 ≈ TTFT + 输出 token 数 × TPOT = <code>0.5 + 256×0.03 = 8.18s</code>；平均并发 8，按 Little's Law，吞吐 ≈ <code>8/8.18 ≈ 0.98 req/s</code>，输出约 <code>0.98×256 ≈ 250 tokens/s</code>。注意这是用实测 TPOT 估的，不同 batch 大小下 TPOT 会变化。</p>
+        </details>
+      </div>
+
+      <div class="lecture">
+        <h3>知识讲解：系统设计题的答题框架与 6GB 单卡完整方案</h3>
+
+        <h4>1. 系统设计面试的固定框架</h4>
+        <p>
+          遇到“给你一张 XX 显卡、模型、流量和 SLA，设计一套在线推理服务”这类题，不要一上来就说“用 vLLM、开 continuous batching”。按固定顺序展开，让面试官能跟着你的账走：<strong>① 澄清需求</strong>（模型及精度、GPU 型号和显存/带宽、输入输出长度分布、目标 QPS 或峰值并发、TTFT/TPOT 的 P50/P99 目标、可用性/预算、是否需要流式输出/多租户/多 LoRA）；<strong>② 做出假设</strong>（例如 prompt 512、输出 256、TPOT 目标、显存利用率 0.85、运行时预留，写出数字假设）；<strong>③ 显存与容量账</strong>（权重、KV 预算、每 token/每请求 KV、最大并发、batch 上限）；<strong>④ 计算/带宽账</strong>（decode 权重读取下限、吞吐上限、需要的并发/副本数）；<strong>⑤ 确定部署配置</strong>（模型并行/副本数、<code>gpu_memory_utilization</code>、<code>max_model_len</code>、<code>max_num_seqs</code>、<code>max_num_batched_tokens</code>、KV dtype、量化）；<strong>⑥ 瓶颈与降级</strong>（OOM、突发流量、长 prompt、故障时如何限流/降级）；<strong>⑦ 监控与演进</strong>（指标、告警、压测、扩容/优化路线）。按这个顺序说，问题基本不会跑偏。
+        </p>
+
+        <h4>2. 6GB 单卡 + 1.5B bf16 的完整账</h4>
+        <p>
+          模型：28 层、hidden=1536、2 个 KV 头、head_dim=128、bf16、1.54B 参数（参考 T8/Qwen2.5-1.5B）。权重显存 = <code>1.54e9×2 ≈ 3.08GB</code>。显存不全部给模型，按 <code>gpu_memory_utilization=0.85</code> 拿到 <code>6×0.85=5.1GB</code>；运行时（框架、CUDA context、激活/临时缓冲、碎片）粗估 0.7GB；剩下 KV 预算 <code>5.1-3.08-0.7=1.32GB</code>。每 token KV = <code>2×28×2×128×2 = 28,672B=28KB</code>（B6 公式）。可缓存 token 数约 <code>1.32×1024³ / 28672 ≈ 49,432</code>。如果每条请求最多用 prompt 512 + 输出 256 = 768 个 token，则单请求 KV 约 21MB，KV 容量理论上限约 <code>1.32×1024³ / (768×28672) ≈ 64</code> 路并发。注意这个 64 只是 KV 容量约束，不是性能约束：并发开太大，每步 batch 太大、TPOT/TTFT 会变差、显存峰值/激活波动也可能 OOM，所以实际配置通常远小于 64（如 8 或 16），要靠压测定 <code>max_num_seqs</code>。
+        </p>
+        <p>
+          延迟和吞吐：从 C1 知道 decode 每步至少要读一遍权重，3.08GB/192GB/s ≈ 16ms 是理论下限，实测 TPOT 25～45ms 取决于 kernel、KV 读取、调度和 batch 大小（batch 越大 KV/计算负载越高，TPOT 可能上升）。用 Little's Law：如果选定 <code>max_num_seqs = B</code>，每个请求从到达到结束的平均延迟约 <code>TTFT + output×TPOT</code>，则持续吞吐约 <code>QPS ≈ B / 平均延迟</code>（前提是系统稳定、队列不无限增长）。本节的脚本示例给出三组配置：<code>B=4, TPOT=25ms, TTFT=0.4s → 延迟6.80s，0.59 req/s，151 tok/s</code>；<code>B=8, TPOT=30ms, TTFT=0.5s → 8.18s，0.98 req/s，250 tok/s</code>；<code>B=16, TPOT=45ms, TTFT=0.8s → 12.32s，1.30 req/s，332 tok/s</code>。可以看到增大并发提高了吞吐（GPU 更忙）但牺牲了延迟（单请求等更久），这是吞吐—延迟的经典权衡；实际选择要按 SLA 的 P99 TTFT/TPOT 来定，而不是无脑拉满。如果线上流量是 5 QPS、单卡在合理延迟下只能 1 QPS 左右，就需要多卡/多副本水平扩展（约 5～6 个副本并留余量/突发），或者用更小模型/量化/降上下文来提升单卡能力。
+        </p>
+
+        <h4>3. 参数、OOM 降级和服务架构</h4>
+        <p>
+          关键参数与含义：<code>gpu_memory_utilization</code> 控制引擎预分配多少显存（留余量防碎片/CUDA context 溢出）；<code>max_model_len</code> 控制支持的最大上下文，直接影响 KV 容量和最长请求；<code>max_num_seqs</code> 是同时运行序列数上限，主要调吞吐/延迟；<code>max_num_batched_tokens</code> 限制每一步/prefill 总 token 预算，防止长 prompt prefill 一次性占满显存或阻塞 decode；<code>kv_cache_dtype</code>（bf16/int8）影响 KV 显存和精度；<code>enable_chunked_prefill</code> 把长 prompt 分块执行降低首 token 延迟/峰值；量化权重（int8/int4）可省显存提升容量，但要实测精度和 kernel 速度。硬件选型时还要看显存带宽（决定 decode 上限）和算力（决定 prefill/计算密集场景）。
+        </p>
+        <p>
+          <strong>OOM/故障降级顺序：</strong>先降 <code>max_num_seqs</code>（KV 随并发线性降）→ 降 <code>max_model_len</code>/截断超长 prompt → 检查/降低运行时开销（关闭 eager 调试、减少不必要的中间张量/日志、调低 gpu_memory_utilization 留更多余量）→ 开启 KV int8 或权重 int8/int4（按精度评估）→ 降低 <code>max_num_batched_tokens</code>/chunked prefill → 最后换更小模型或增加副本。突发流量时在网关做<strong>准入控制</strong>：限流（429）、排队超时、按优先级丢弃/降级（例如先降 max_tokens/缩短上下文/关闭非关键请求），防止雪崩；监控指标要包括 QPS、并发队列长度、TTFT/TPOT 的 P50/P99、GPU 利用率/显存、KV Cache 使用率、OOM/重启次数、请求成功率；结合 C4 的压测方法做容量基线。服务架构典型分层：API 网关/鉴权/限流 → tokenizer/chat template → 推理引擎调度器（continuous batching、KV 管理）→ GPU worker（张量并行/多副本）→ detokenizer/流式响应；多副本前加负载均衡，模型预热（warmup）后再接流量，健康检查和优雅重启。
+        </p>
+      </div>
+
+      <h3>第 1 步 · 跑一遍 6GB 卡容量规划计算</h3>
+
+      <p>
+        下面的脚本把上面的账全部数值化：可用显存、KV 预算、每 token/每请求 KV、最大 token 与 KV 并发上限，以及三组 <code>max_num_seqs</code>/TPOT/TTFT 假设下的延迟、QPS 和输出 token 吞吐。运行前先看三组输入，预测哪一组吞吐最高、延迟最大。
+      </p>
+
+      <figure class="code">
+        <figcaption><span class="code-file">e3_capacity.py</span><span class="tag">可运行</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>gpu = 6.0 * 0.85
+weights = 3.08
+runtime = 0.7
+kv_budget = gpu - weights - runtime
+kv_per_tok = 2 * 28 * 2 * 128 * 2
+max_tokens = int(kv_budget * 1024 ** 3 / kv_per_tok)
+
+prompt, output = 512, 256
+kv_per_req = (prompt + output) * kv_per_tok
+max_conc_kv = int(kv_budget * 1024 ** 3 / kv_per_req)
+print("可用显存:", round(gpu, 2), "GB  KV预算:", round(kv_budget, 2), "GB")
+print("每 token KV:", kv_per_tok, "B  每请求 KV:",
+      round(kv_per_req / 1024 / 1024, 1), "MB")
+print("KV 可缓存 token:", max_tokens,
+      " 按每请求", prompt + output, "token 最多并发:", max_conc_kv)
+
+for batch, tpot_ms, ttft_s in ((4, 25, 0.4), (8, 30, 0.5), (16, 45, 0.8)):
+    latency = ttft_s + output * tpot_ms / 1000
+    qps = batch / latency
+    print(f"max_num_seqs={batch:2d} TPOT={tpot_ms}ms TTFT={ttft_s}s -&gt; "
+          f"延迟 {latency:.2f}s, 吞吐 {qps:.2f} req/s, 输出 {qps * output:.0f} tok/s")</code></pre>
+      </figure>
+
+      <div class="output">可用显存: 5.1 GB  KV预算: 1.32 GB
+每 token KV: 28672 B  每请求 KV: 21.0 MB
+KV 可缓存 token: 49432  按每请求 768 token 最多并发: 64
+max_num_seqs= 4 TPOT=25ms TTFT=0.4s -&gt; 延迟 6.80s, 吞吐 0.59 req/s, 输出 151 tok/s
+max_num_seqs= 8 TPOT=30ms TTFT=0.5s -&gt; 延迟 8.18s, 吞吐 0.98 req/s, 输出 250 tok/s
+max_num_seqs=16 TPOT=45ms TTFT=0.8s -&gt; 延迟 12.32s, 吞吐 1.30 req/s, 输出 332 tok/s</div>
+
+      <div class="checkpoint"><span class="cp">检查点</span>应输出可用显存 <code>5.1 GB</code>、KV 预算 <code>1.32 GB</code>、每 token <code>28672 B</code>、每请求 <code>21.0 MB</code>、可缓存 <code>49432</code> token、每请求 768 时 KV 并发 <code>64</code>；三组延迟/吞吐为 <code>6.80s/0.59</code>、<code>8.18s/0.98</code>、<code>12.32s/1.30</code> QPS。<strong>对不上怎么办：</strong>KV 预算公式要减权重和运行时开销；每请求 KV 用的是 <code>prompt+output</code> 而不是只算 prompt；TTFT/TPOT 单位要对（TPOT 毫秒转秒乘 output）；吞吐 = 并发 / 平均延迟，不要用并发乘延迟。</div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv">练习</span>先算再展开</div>
+        <div class="ex-body">
+          <ol class="tasks">
+            <li>如果业务目标吞吐是 5 QPS，单卡在合理延迟下约 1 QPS，需要几张卡/多少副本？考虑 20% 余量和突发，你怎么配置？</li>
+            <li>如果改成 int8 权重（1.54GB），KV 预算和最大并发变成多少？吞吐一定会按比例翻倍吗？为什么？</li>
+            <li>如果用户 prompt 变长到 1500、输出保持 256，KV 每请求变多少？最大 KV 并发怎么变？你会怎么在网关层处理超长请求？</li>
+            <li>给出一个 OOM 降级顺序清单，并为每一项写出“能省多少显存、损失什么”（定性即可）。</li>
+          </ol>
+          <details class="answer">
+            <summary>对答案与解析</summary>
+            <p><strong>①</strong> 理论 <code>5/1≈5</code> 张/副本，加 20% 余量至少 6 张/副本；实际要压测单卡在目标 TTFT/TPOT 下的真实 QPS，并考虑副本故障容错（N+1）；如果负载均衡按并发分配，还要监控各副本排队/显存。</p>
+            <p><strong>②</strong> 权重省 1.54GB，KV 预算 <code>5.1-1.54-0.7=2.86GB</code>，可缓存 token 约 107,100，KV 并发上限约 128（每请求 768 token）。吞吐不一定翻倍：吞吐还受 TPOT/批处理/算力/反量化开销/延迟 SLO 限制；KV 容量翻倍让可以支持更大 batch/更多并发，但单卡算力和带宽是另一个上限，且 int8 可能有精度和 kernel 开销。</p>
+            <p><strong>③</strong> per req KV = <code>(1500+256)×28672 ≈ 48.0MB</code>；KV 并发从 64 降到约 <code>2.86? 按原 1.32GB：1.32×1024³ / 48.0MB ≈ 28</code> 路；网关应设置 <code>max_model_len</code>/输入长度上限、超长请求拒绝/截断/引导分段摘要、或者给不同长度请求设置不同队列和 SLO，避免单条长请求过度占用 KV 和阻塞调度。</p>
+            <p><strong>④</strong> 先降 <code>max_num_seqs</code>（省 KV，牺牲并发/吞吐）→ 降 <code>max_model_len</code>/截断（省 KV，长上下文不可用）→ 关 eager/减少运行时/调低 <code>gpu_memory_utilization</code> 留余量（省框架/临时/碎片，可能略降性能）→ KV int8（省一半 KV，需测精度）→ 权重 int8/int4（省权重显存，需测精度与 kernel）→ 换更小模型（能力下降、但显存和速度大改）→ 增加副本/云卡（成本）。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv">自测</span>合上页面口述</div>
+        <div class="ex-body">
+          <ol>
+            <li>系统设计题为 6GB 卡 1.5B 服务，你会按哪七步回答？每一步给出关键公式或配置项。</li>
+            <li>为什么 KV 容量能支持 64 路但实际 <code>max_num_seqs</code> 可能只设 8～16？吞吐和延迟如何权衡？</li>
+            <li>OOM 和突发流量时你的降级/准入控制策略是什么？监控哪些指标？</li>
+          </ol>
+          <details class="answer">
+            <summary>查看答案与解析</summary>
+            <p><strong>①</strong> 需求（模型/GPU/长度分布/QPS/SLO/流式）→ 假设（prompt/output/利用率/运行时预留）→ 显存账（权重+KV=可用-权重-运行时；KV 每 token 公式；并发上限）→ 算力/带宽账（decode 权重读取下限、batch/吞吐、Little's Law）→ 部署配置（gpu_memory_utilization/max_model_len/max_num_seqs/max_num_batched_tokens/KV dtype/量化/副本）→ 降级与准入（顺序、限流、超长截断）→ 监控与扩容（QPS、队列、TTFT/TPOT P50/P99、显存、KV 使用率、错误率）。</p>
+            <p><strong>②</strong> 64 是纯 KV 容量约束，实际并发还受每步 TPOT/TTFT 延迟 SLO、激活/临时显存峰值、碎片、prefill/decode 干扰和调度效率影响；并发越大，单请求等待整批前向时间越长，TPOT/TTFT 变差，但权重带宽摊薄使总吞吐上升；所以按 SLA 选中间点，并用多副本横向扩展而不是无限堆并发。</p>
+            <p><strong>③</strong> OOM 按并发→上下文→运行时→KV/权重量化→换小模型/加卡顺序；突发用网关限流 429、排队上限/超时、优先级、动态降 max_tokens/拒绝超长、优雅降级；监控 QPS/并发、队列等待、TTFT/TPOT P50/P99、GPU 利用率、显存峰值/KV 使用率、OOM/重启、错误率、吞吐与成本，定期压测做容量规划。</p>
+          </details>
+        </div>
+      </div>
+
+      <p class="lesson-end"><strong>你现在能：</strong>独立完成一个单卡推理服务的容量规划、参数选择和降级设计。下一节看多租户多 LoRA 服务：一个基座怎么服务几十个客户的不同 adapter。</p>
+    </section>
+
+    <section id="e4">
+      <h2><span class="sec-num">E4</span>系统设计案例 2：多 LoRA 多租户服务——一个基座怎么服务几十个客户</h2>
+
+      <div class="goal">
+        <div class="g-item"><span class="g-label">学完你能</span><p>算清 LoRA adapter 的参数和显存、判断 merge 还是热插拔、设计 adapter 路由/缓存/淘汰/批处理方案，并分析多租户隔离、SLO 和量化取舍。</p></div>
+        <div class="g-item"><span class="g-label">前置</span><p>B7 LoRA 数学；C5 显存预算；C4 调度；E3 容量规划。</p></div>
+        <div class="g-item"><span class="g-label">本节产出</span><p>一份 7B 基座 + r=16 adapter 的显存账（49MB/adapter、24GB 卡最多约 75 个）和完整多租户服务方案。</p></div>
+      </div>
+
+      <div class="warmup">
+        <div class="hd">开始前先猜</div>
+        <p>7B 基座（d=4096、28 层），每个 LoRA adapter 挂到 7 个投影矩阵、秩 r=16。单个 adapter 大约多少参数、bf16 占多少 MB？如果每层挂完后显存还剩 3.6GB 给 adapter，最多能常驻多少个？</p>
+        <details class="answer">
+          <summary>看答案</summary>
+          <p>每个矩阵参数 <code>2×d×r = 2×4096×16 = 131,072</code>；7 个矩阵 ×28 层 = 196 个矩阵；单 adapter 参数 <code>196×131,072 = 25,690,112</code>，bf16 约 <code>49.0 MB</code>。3.62GB 可放约 <code>3.62×1024³ / 49MB ≈ 75</code> 个 adapter。</p>
+        </details>
+      </div>
+
+      <div class="lecture">
+        <h3>知识讲解：多 LoRA 多租户服务的架构、账本和调度</h3>
+
+        <h4>1. 多租户推理的业务需求</h4>
+        <p>
+          场景：一个平台有几十个企业客户，每个客户有自己的领域数据/风格/任务，需要微调过的模型，但不可能为每个客户单独部署一份 7B 或 70B 完整模型（显存和成本爆炸）。LoRA 提供了天然解法：共享同一个冻结的基座模型，为每个客户训练一个很小的低秩 adapter（通常几 MB 到几十 MB），服务时为每个请求动态选择对应的 adapter。需要设计的问题包括：adapter 怎么存、怎么加载/淘汰、怎么路由请求、怎么和 continuous batching 共存、怎么保证租户隔离和性能 SLO。
+        </p>
+
+        <h4>2. 先算账：adapter 显存与容量</h4>
+        <p>
+          回顾 B7：LoRA 对权重矩阵 <code>W (d_out×d_in)</code> 增加 <code>ΔW = (α/r)·B·A</code>，A 形状 <code>r×d_in</code>、B 形状 <code>d_out×r</code>，参数量 <code>r(d_in+d_out)</code>；<code>d×d</code> 时约 <code>2dr</code>。以 7B 模型 d=4096、r=16、每层 7 个目标矩阵（Q/K/V/O + MLP 三矩阵）、28 层为例：单 adapter 约 25.7M 参数，bf16 占 49.0MB（if merged? 不合并时存 A、B）。显存预算：24GB 卡按 0.88 利用率可用约 21.12GB；基座 bf16 14GB；运行时/激活/框架预留 2GB；KV Cache 预留 1.5GB；剩约 <code>3.62GB</code> 可给 adapter，最多常驻约 <strong>75 个</strong> adapter（实际还要留余量、考虑动态加载和不同 adapter 大小，设置 60～70 个更稳）。
+        </p>
+        <p>
+          如果客户数远多于可常驻数量（比如 500 个客户），就需要<strong>两级存储</strong>：adapter 权重常驻在 CPU 内存/磁盘，GPU 上维护一个 LRU/热点缓存（例如 60 个槽位），请求到来时按 tenant_id 查路由→如果 adapter 已在 GPU 直接复用；不在则从主机内存加载到空闲/淘汰槽位（预取常用 adapter、按流量统计保留热点、按租户公平性调整淘汰策略，避免大客户挤掉小客户）。加载延迟（PCIe 传 49MB 约几毫秒，加上 kernel 绑定/重排）要计入 TTFT 预算；可以在调度器中提前异步预取，减少对首个请求延迟的影响。若每个 adapter 更小（r=8 约 24.5MB）可存更多；把基座量化到 int8/int4（B8）能腾出更多显存给 adapter 和 KV，但要验证量化后基座+adapter 的精度（QLoRA 等）。
+        </p>
+
+        <h4>3. Merge 还是热插拔：两个方案的取舍</h4>
+        <p>
+          <strong>Merge（合并进基座）</strong>：把 <code>W' = W + (α/r)BA</code> 预计算合并成一个新的完整权重。优点：推理时和原模型完全一样，没有额外算子/延迟，kernel 路径最优；缺点：每个租户需要各自一份完整模型权重（7B bf16 14GB），一张卡装不了几个租户；切换租户要换整份权重（从内存/磁盘加载 14GB 太慢）。所以 merge 适合<strong>单租户/专有部署</strong>或 adapter 固定、只需要一个版本的服务；不适合几十个租户共享一张卡。
+        </p>
+        <p>
+          <strong>热插拔（unmerged，共享基座 + 按请求选 adapter）</strong>：GPU 上只放一份基座，多份 adapter；请求经过路由器时带上 adapter_id，调度器按 adapter 组织 batch（同一 batch 内尽量放同一 adapter 的请求），在计算完基座线性层后加上对应 adapter 的低秩计算 <code>(α/r)B(Ah)</code>。优点：显存按 adapter 计（几十 MB），可服务几十上百租户；缺点：每次前向多了 LoRA 的小矩阵乘（单投影层约 <code>2r/d = 0.78%</code> FLOPs 开销，见代码），如果同 batch 混合多个 adapter，kernel 需要 batched/grouped 矩阵乘（如 S-LoRA/Punica 的 SGMV 思路）或拆组，可能降低 GPU 利用率/增加调度复杂度；如果每步从 CPU 加载 adapter 权重，带宽/延迟更难接受，所以需要 GPU 缓存+预取。推理引擎（如 vLLM 的 multi-LoRA 支持）就是这种模式：注册多个 LoRA，请求指定 lora_name，引擎在批处理和 kernel 层做 adapter 定位与分组。
+        </p>
+
+        <h4>4. 路由、调度、隔离与 SLA</h4>
+        <p>
+          <strong>路由与配置：</strong>API 网关根据 API Key/租户解析出租户对应的 adapter、版本、最大长度、配额等；请求带 <code>model=base</code> + <code>adapter=tenant_adapter_id</code>（或虚拟 model 名映射）；调度器按 adapter 分组排队/batching，在吞吐（合并同 adapter 大 batch）和公平性/尾延迟（避免单租户长请求占满队列）间权衡；可以设置每租户/每 adapter 的并发和速率配额，防止 noisy neighbor。
+        </p>
+        <p>
+          <strong>隔离与安全：</strong>不要让一个租户的数据影响另一个租户——KV Cache 不能跨租户共享（prefix caching 若使用必须按租户/权限隔离）；连续批处理时不同请求的 attention mask/长度要正确隔离；不要让未授权请求使用别人的 adapter_id；adapter 文件加载时做完整性校验、版本管理、灰度发布和回滚；如果 adapter 训练时包含敏感数据，推理输出也可能泄露，需要审计/日志合规。模型输出缓存/前缀缓存也要带租户维度隔离。
+        </p>
+        <p>
+          <strong>监控与性能：</strong>监控每个 adapter 的请求量、命中率（GPU 缓存命中/CPU 加载延迟）、batch 内 adapter 分组效率、每租户 TTFT/TPOT、CPU→GPU 传输带宽、GPU 显存/利用率；如果多数租户每次只有几条请求、batch 里 adapter 很分散，热插拔的 kernel 效率和吞吐可能显著低于单模型；若大量小租户简单任务，可考虑共享一个通用 adapter 或按租户分组到不同副本（大客户专卡/merge）。
+        </p>
+      </div>
+
+      <h3>第 1 步 · 算清 adapter 参数、常驻数量和额外计算开销</h3>
+
+      <p>
+        下面的脚本计算：7B 模型（d=4096、28 层、7 个目标矩阵、r=16）单个 LoRA adapter 的参数量与 bf16 显存；24GB 卡在基座/运行时/KV 预留后还能常驻多少个 adapter；以及未合并 LoRA 相对基座线性层的额外 FLOPs 占比。运行前先预测 49MB 和 75 个。
+      </p>
+
+      <figure class="code">
+        <figcaption><span class="code-file">e4_lora.py</span><span class="tag">可运行</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>D, L, targets, r = 4096, 28, 7, 16
+per_adapter = targets * L * 2 * D * r
+print("单 adapter 参数:", per_adapter,
+      " bf16 显存:", round(per_adapter * 2 / 1024 / 1024, 1), "MB")
+
+gpu = 24 * 0.88
+base = 14.0
+runtime = 2.0
+kv_budget = 1.5
+left = gpu - base - runtime - kv_budget
+max_adapters = int(left * 1024 ** 3 / (per_adapter * 2))
+print("可给 adapter 的显存:", round(left, 2), "GB  最多常驻 adapter:", max_adapters)
+
+extra = 2 * D * r + 2 * r * D
+base_flops = 2 * D * D
+print("LoRA 额外 FLOPs 占比:", round(extra / base_flops * 100, 2), "%")</code></pre>
+      </figure>
+
+      <div class="output">单 adapter 参数: 25690112  bf16 显存: 49.0 MB
+可给 adapter 的显存: 3.62 GB  最多常驻 adapter: 75
+LoRA 额外 FLOPs 占比: 0.78 %</div>
+
+      <div class="checkpoint"><span class="cp">检查点</span>应输出单 adapter 参数 <code>25,690,112</code>、bf16 显存 <code>49.0 MB</code>、可用 adapter 显存 <code>3.62 GB</code>、最多常驻 <code>75</code> 个、额外 FLOPs 占比 <code>0.78%</code>。<strong>对不上怎么办：</strong>参数量 <code>targets×L×2×D×r</code> 中乘 2 是 A 和 B 两个矩阵；显存再乘 2 字节并除 1024² 得 MB；可给 adapter 显存要减基座/运行时/KV；额外 FLOPs 是 <code>(2D r + 2r D)/(2D²)=2r/D=32/4096≈0.78%</code>。</div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv">练习</span>先算再展开</div>
+        <div class="ex-body">
+          <ol class="tasks">
+            <li>如果 <code>r=8</code>，单 adapter 显存和最多常驻数量变成多少？如果目标矩阵从 7 个减到 2 个（只挂 Q、V）呢？</li>
+            <li>如果在 6GB 卡上部署 7B 模型做多 LoRA：bf16 基座 14GB 放不下，你有什么办法？int4 基座大约占多少显存？还剩多少给 KV/adapter/运行时？</li>
+            <li>对比“为每个租户 merge 一份权重”和“共享基座热插拔”：从显存、延迟、隔离、实现复杂度四个维度列优缺点；各适合什么业务规模？</li>
+            <li>如果大量小租户的请求在同一个 batch 里使用不同 adapter，会出现什么性能问题？调度器可以怎么缓解？</li>
+          </ol>
+          <details class="answer">
+            <summary>对答案与解析</summary>
+            <p><strong>①</strong> r=8：单 adapter 参数减半 12,845,056，bf16 约 24.5MB；3.62GB 可常驻约 <code>3.62×1024³/24.5MB≈150</code> 个。只挂 Q/V 两个矩阵：参数是原来的 2/7，约 7.34M、bf16 14.0MB，可常驻约 260 个（实际要留余量）；但容量变小可能影响微调质量。</p>
+            <p><strong>②</strong> 7B int4 权重约 3.5GB（含元数据略高）；6GB×0.85=5.1GB，减基座 3.5GB、运行时比如 1GB，剩约 0.6GB 给 KV+adapter——很紧，只能很短上下文/少量 adapter，需要 QLoRA 4bit+更小 r/更少目标层、严格限制 max_model_len/batch，或者用更小的 1.5B 基座做多租户（1.5B bf16 3.08GB 更现实）。</p>
+            <p><strong>③</strong> Merge：推理路径零额外开销、kernel 最优、隔离简单；但每租户一份完整权重（14GB/租户），显存成本随租户线性爆炸、切换需加载大权重、不适合多租户单卡。热插拔：共享基座+49MB/adapter，显存可支持几十租户；但多低秩计算和异构 batch 调度、adapter 缓存/淘汰、跨租户隔离更复杂，极端多 adapter 混合时 GPU 利用率可能下降。大客户/固定高流量可 merge 专卡，中小租户共享热插拔；或按租户分层（VIP 专卡 merge，长尾共享）。</p>
+            <p><strong>④</strong> 混合 adapter 难以合并成一个大 GEMM（每个请求的 adapter 不同），kernel 需要 gather/grouped 执行或拆成多个小 kernel，GPU 利用率和带宽效率下降、调度开销增加；缓解：按 adapter 分批/排队（同 adapter 聚 batch）、热点 adapter 缓存、限制每 batch 的 adapter 种类/分组、增大单租户 batch 或把多租户路由到不同副本/分组；权重加载预取和 LRU 减少切换。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv">自测</span>合上页面口述</div>
+        <div class="ex-body">
+          <ol>
+            <li>多 LoRA 多租户服务的架构有哪几层？请求怎么路由到 adapter？</li>
+            <li>merge 和热插拔的取舍是什么？各自适合什么场景？</li>
+            <li>多租户下的 KV Cache/前缀缓存/日志隔离要注意什么？如果客户数超过 GPU 常驻 adapter 数怎么办？</li>
+          </ol>
+          <details class="answer">
+            <summary>查看答案与解析</summary>
+            <p><strong>①</strong> API 网关（鉴权/租户识别/配额/路由）→ tokenizer/模板 → 调度器（请求带 adapter_id，按 adapter 分组/排队、continuous batching、KV 管理）→ GPU worker（共享基座+多 adapter 热插拔）→ detokenizer/流式响应；adapter 有 GPU 常驻缓存和主机/磁盘后备存储，按 LRU/热点预取加载。</p>
+            <p><strong>②</strong> Merge 零推理开销、kernel 简单但每租户占完整基座显存，适合大客户/专卡/固定版本；热插拔共享基座只占几十 MB/adapter，适合多租户但需处理低秩计算、异构 batch、缓存/加载和隔离，吞吐/延迟有额外开销。</p>
+            <p><strong>③</strong> KV Cache 与前缀缓存不能跨租户共享（防止数据泄露/侧信道），按租户分区或带权限标签；adapter_id 校验防越权；日志脱敏和审计。客户数超过常驻数时用 CPU/磁盘存 adapter，GPU 上 LRU/热点缓存+预取/异步加载，按 SLA 控制切换延迟，或分副本/分层（热点与大客户专卡/merge，长尾共享）。</p>
+          </details>
+        </div>
+      </div>
+
+      <p class="lesson-end"><strong>你现在能：</strong>完整设计并算清一个多租户多 LoRA 推理服务，解释显存、路由、缓存和性能取舍。下一节是综合案例：长上下文、PD 分离和投机解码该怎么选。</p>
+    </section>
+
+    <section id="e5">
+      <h2><span class="sec-num">E5</span>系统设计案例 3：长上下文、PD 分离与投机解码的取舍</h2>
+
+      <div class="goal">
+        <div class="g-item"><span class="g-label">学完你能</span><p>算清长上下文 KV/计算增长与优化手段；解释 prefill/decode 瓶颈差异及 PD 分离的成本收益；用接受率和草稿数估算投机解码的期望产出与加速；按场景做出取舍建议。</p></div>
+        <div class="g-item"><span class="g-label">前置</span><p>B6 KV Cache；C1 Roofline；C4 调度；E3/E4 系统设计；T6 注意力变体。</p></div>
+        <div class="g-item"><span class="g-label">本节产出</span><p>一张长上下文 KV 增长表、一张投机解码 α×k 期望产出表，以及三套场景的推荐方案。</p></div>
+      </div>
+
+      <div class="warmup">
+        <div class="hd">开始前先猜</div>
+        <p>1.5B 模型每 token KV 28KB：32k 上下文单请求要多少 GiB？8 并发呢？如果投机解码的草稿模型每个 token 接受率 α=0.8、一次草拟 k=4 个 token，目标模型一次验证平均能产出多少个 token？</p>
+        <details class="answer">
+          <summary>看答案</summary>
+          <p>32k token：<code>32768×28672B ≈ 0.875 GiB</code>，8 并发约 <code>7.0 GiB</code>，6GB 卡根本放不下。投机解码期望产出 token 数 <code>(1-α^(k+1))/(1-α) = (1-0.8^5)/0.2 ≈ 3.36</code>（理想情况，每轮目标前向平均产出 3.36 个 token，但还要扣掉草稿模型的时间和额外显存）。</p>
+        </details>
+      </div>
+
+      <div class="lecture">
+        <h3>知识讲解：长上下文、Prefill/Decode 分离与投机解码的工程判断</h3>
+
+        <h4>1. 长上下文：显存与计算双重压力</h4>
+        <p>
+          长上下文最先爆的是 KV Cache：B6 公式每 token KV 固定，总 KV 随“序列长度 × 并发”线性增长。本节脚本给出 28 层、2 个 KV 头、head_dim=128、bf16（每 token 28KB）的账：2048 token 单请求约 0.05GiB、8 并发 0.44GiB；8192 单请求 0.22GiB、8 并发 1.75GiB；32768 单请求 0.88GiB、8 并发 7.0GiB；131072 单请求 3.5GiB（8 并发 28GiB）。可以看到长上下文服务要么限制并发到极低，要么需要 GQA/MLA 降低 KV 头数、KV 量化（2 字节→1 字节）、PagedAttention 减少碎片、prefix caching 共享相同前缀，或者限制 <code>max_model_len</code>。注意上下文翻倍，KV 翻倍，但完整注意力计算按 O(T²) 增长（T 翻倍算力约 4 倍），长 prompt 的 prefill 时间和显存峰值也显著增加（prefill 中间激活/注意力临时空间）。
+        </p>
+        <p>
+          工程手段分层：<strong>算法/模型层</strong>——GQA/MQA/MLA、滑动窗口/稀疏注意力/线性注意力、KV 量化、token 驱逐/流式缓存、prefix caching；<strong>系统层</strong>——限制每请求最大长度并在网关拒绝/截断/摘要超长输入、chunked prefill 把长 prompt 分块执行以降低单次峰值和首 token 延迟、PagedAttention、KV offload、多副本/上下文并行。<strong>评估长上下文不能只看标称“支持 128K”</strong>，要测长文本 recall、任务准确率、TTFT/TPOT、可并发数和成本；长上下文往往吞吐/成本比短上下文高一个数量级，产品上可以用“检索/摘要后放入短窗口”替代盲目堆长上下文。
+        </p>
+
+        <h4>2. Prefill vs Decode：瓶颈完全不同，以及 PD 分离</h4>
+        <p>
+          Prefill 一次处理 prompt 的所有 T 个 token：矩阵乘的 M 维是 T，计算量约 <code>2×参数量×T</code> 加上注意力 <code>O(T²)</code>；权重只读一遍，算术强度高，通常受算力限制（compute-bound），表现为 TTFT 的主要部分；一个请求的 prefill 如果和正在 decode 的请求混跑，会抢占计算和显存、让 decode 的 TPOT 抖动。<strong>Decode</strong> 每步只输入 1 个 token，却要读一遍全部权重和 KV Cache；例如 1.5B bf16 权重 3GB，192GB/s 带宽下每步权重读取理论下限约 <code>3GB/192GB/s ≈ 15.6ms</code>；算术强度低、受显存带宽限制（memory-bound），决定 TPOT 和总输出吞吐。本节脚本对比：prefill 4096 token 的 FLOPs 约 <code>2×1.5e9×4096 ≈ 1.23e13</code>，而 decode 每 token 约 <code>2×1.5e9=3.0e9</code>，相差约 4096 倍——这也解释了为什么 decode 阶段 GPU 算力大量闲置、加 batch 摊薄权重的收益大。
+        </p>
+        <p>
+          <strong>PD 分离（Prefill-Decode Disaggregation）</strong>是把两个阶段拆到不同实例/GPU 池：prefill 池用高算力配置处理长 prompt 并生成/保存 KV Cache，decode 池专注做逐 token 生成、保留大量 KV 并发；两池之间通过网络传输 KV Cache（或通过共享存储/高速互联）。好处：① prefill 不会阻塞 decode，decode 的 TPOT 更稳定、可用更合适的并行/量化/批处理；② 两个阶段可以独立扩容，按业务中 prompt/输出长度比例配置资源；③ 不同阶段可用不同 GPU/并行策略（prefill 重算力，decode 重显存带宽）。代价：架构复杂（调度、路由、KV 传输协议、失败重试、两池负载均衡）；KV 传输消耗带宽/延迟——例如一条 2048 token 请求 KV 约 56MB，如果网络有效带宽 25GB/s，传输约 <code>56MB/25GB/s ≈ 2.2ms</code>，加上序列化/两端排队和握手，可能抵消一部分收益；如果 prompt 很长/输出很短，prefill 占比高，PD 分离收益更大；如果 prompt 短、输出长，decode 池承担主要工作量；如果集群小、QPS 低、只有单卡，PD 分离往往不划算（至少需要两池多卡、空闲浪费大），此时单卡 chunked prefill/优先级调度更实际。评估时要按 token 比例、到达率和两阶段单卡吞吐实测算资源配比与成本，不要为了“架构先进”盲目上 PD。
+        </p>
+
+        <h4>3. 投机解码（Speculative Decoding）：原理、收益公式和适用边界</h4>
+        <p>
+          decode 的痛点是每步只产出 1 个 token 却要读全部权重，GPU 算力闲置。投机解码用一个小而快的<strong>草稿模型</strong>（draft model）先自回归生成 k 个候选 token，然后让目标大模型一次前向并行验证这 k 个 token（一次前向处理 k+1 个位置，得到各位置对下一个 token 的分布），用拒绝采样/验证规则决定接受多少个草稿 token，并额外采样一个纠正 token；在合适的拒绝采样下，最终输出分布与直接用目标模型采样完全一致（数学上等价，不是近似）。如果草稿模型和目标模型对得比较好，一次目标前向可能接受多个 token，从而减少昂贵的串行目标前向次数。
+        </p>
+        <p>
+          理想化估算：假设每个草稿 token 被独立接受的概率为 α，草拟 k 个 token，则每轮目标前向期望产出的 token 数为 <code>E = 1 + α + α² + ... + α^k = (1-α^(k+1))/(1-α)</code>（包括最后目标模型额外生成/纠正的一个 token）。脚本给出：α=0.6 时 k=2/4/6 → 1.96/2.31/2.43 个；α=0.8 时 k=2/4/6 → 2.44/3.36/3.95 个。实际加速还取决于草稿成本：若草稿模型每步耗时是目标模型的 c 倍（包括显存/额外开销），总时间约 <code>k·c + 1</code> 个目标步，加速比 ≈ <code>E/(1 + k·c)</code>；如果 α 太低或草稿模型太大（c 不小），可能反而变慢。可以动态调整 k（拒绝率高就减少草稿长度），也可以用多个草稿头/树状验证（Medusa、EAGLE 等）提高 α。投机解码需要额外显存放草稿模型和它的 KV Cache，并增加调度复杂度和实现难度；在接受率高的任务（代码补全、摘要、重复模式多、草稿与目标同族蒸馏）效果最好；在创意写作/高随机采样、目标分布与草稿差很多、或 batch 已经很大使目标模型变成 compute-bound/带宽已满时，收益可能很小甚至为负。因此要根据 batch 大小、任务分布、SLO 和实测 α/c 决定是否开启。
+        </p>
+
+        <h4>4. 三个场景的综合选择</h4>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>场景</th><th>核心瓶颈</th><th>优先手段</th><th>不建议/注意</th></tr></thead>
+            <tbody>
+              <tr><td>短 prompt、长输出、低并发、latency SLO 敏感</td><td>decode 串行、带宽/延迟</td><td>投机解码（高接受率草稿）、量化权重、连续批处理、chunked prefill</td><td>先测 α 和草稿开销；大 batch 下收益可能变小；输出质量用拒绝采样保证</td></tr>
+              <tr><td>长 prompt、短输出、高 QPS</td><td>prefill 算力、TTFT、KV 峰值</td><td>chunked prefill、限制上下文/摘要、prefix cache、多副本；多卡时 PD 分离</td><td>单卡低并发不要盲目 PD；先算 KV 传输和两池利用率</td></tr>
+              <tr><td>超长上下文/多轮对话</td><td>KV Cache 显存、O(T²) 注意力</td><td>GQA/MLA、KV 量化/驱逐、滑动窗口/稀疏注意力、prefix cache、上下文压缩</td><td>标称支持长度≠真实质量/成本；实测长文本 recall、TTFT/TPOT、并发</td></tr>
+              <tr><td>小集群/单卡 6GB</td><td>显存与成本</td><td>量化、PagedAttention、限制 max_model_len/并发、连续批处理；避免复杂 PD</td><td>先保证能稳定跑，再考虑高级特性；量化要测精度</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>
+          最后提醒：任何优化都要用实测数据闭环——记录输入/输出长度分布、并发、TTFT/TPOT、吞吐、显存、精度和成本；先做 profile（C6/E1/E2）确认瓶颈，再选优化，优化后对比同一组基准。面试时把“需求假设→瓶颈算账→方案→代价和取舍→验证指标”讲完整，比堆一堆技术名词更有说服力。
+        </p>
+      </div>
+
+      <h3>第 1 步 · 算长上下文 KV、投机解码期望产出与 PD 阶段算力差</h3>
+
+      <p>
+        下面的脚本计算：不同上下文长度（2048～131072）下单请求和 8 并发的 KV Cache 大小；投机解码在 α=0.6/0.8、k=2/4/6 时的期望产出 token 数；以及 1.5B 模型 decode 每步权重读取下限、prefill(4096) 与 decode 单 token 的 FLOPs 量级差。运行前预测 32k 单请求和 8 并发的数字。
+      </p>
+
+      <figure class="code">
+        <figcaption><span class="code-file">e5_longctx.py</span><span class="tag">可运行</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>kv_per_tok = 2 * 28 * 2 * 128 * 2
+for seq in (2048, 8192, 32768, 131072):
+    single = seq * kv_per_tok / 1024 ** 3
+    print(f"seq={seq:6d}  单请求 KV={single:.2f} GiB  8 并发={8 * single:.2f} GiB")
+
+def expected_tokens(alpha, k):
+    return (1 - alpha ** (k + 1)) / (1 - alpha)
+
+for alpha in (0.6, 0.8):
+    for k in (2, 4, 6):
+        et = expected_tokens(alpha, k)
+        print(f"alpha={alpha} k={k}: 每次目标前向期望产出 {et:.2f} tokens")
+
+params = 1.5e9
+weight_gb = params * 2
+bw = 192e9
+print("decode 每步权重读取理论下限:", round(weight_gb / bw * 1000, 2), "ms")
+prefill_tokens = 4096
+print("prefill(4096) FLOPs ≈", f"{2 * params * prefill_tokens:.2e}",
+      " decode 每 token FLOPs ≈", f"{2 * params:.2e}")</code></pre>
+      </figure>
+
+      <div class="output">seq=  2048  单请求 KV=0.05 GiB  8 并发=0.44 GiB
+seq=  8192  单请求 KV=0.22 GiB  8 并发=1.75 GiB
+seq= 32768  单请求 KV=0.88 GiB  8 并发=7.00 GiB
+seq=131072  单请求 KV=3.50 GiB  8 并发=28.00 GiB
+alpha=0.6 k=2: 每次目标前向期望产出 1.96 tokens
+alpha=0.6 k=4: 每次目标前向期望产出 2.31 tokens
+alpha=0.6 k=6: 每次目标前向期望产出 2.43 tokens
+alpha=0.8 k=2: 每次目标前向期望产出 2.44 tokens
+alpha=0.8 k=4: 每次目标前向期望产出 3.36 tokens
+alpha=0.8 k=6: 每次目标前向期望产出 3.95 tokens
+decode 每步权重读取理论下限: 15.62 ms
+prefill(4096) FLOPs ≈ 1.23e+13  decode 每 token FLOPs ≈ 3.00e+09</div>
+
+      <div class="checkpoint"><span class="cp">检查点</span>KV 表应为 2048→<code>0.05/0.44</code>、8192→<code>0.22/1.75</code>、32768→<code>0.88/7.00</code>、131072→<code>3.50/28.00</code> GiB；投机期望产出 <code>α=.6:1.96/2.31/2.43</code>、<code>α=.8:2.44/3.36/3.95</code>；decode 权重下限 <code>15.62ms</code>；prefill FLOPs <code>1.23e13</code>、decode 单 token <code>3.00e9</code>。<strong>对不上怎么办：</strong>KV 使用 <code>seq×28672/1024³</code>（GiB 用 1024³）；投机公式分母 <code>(1-α)</code>，如果写成 <code>α^(k+1)</code> 漏了 1；FLOPs 的 2 是乘加各算一次；权重读取下限是 bf16 权重 3GB 除带宽，别忘了单位换 ms。</div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv">练习</span>先算再展开</div>
+        <div class="ex-body">
+          <ol class="tasks">
+            <li>α=0.9、k=4 和 k=6 时，每次目标前向期望产出多少 token？k 变大收益还明显吗？如果草稿成本不可忽略，k 该怎么选？</li>
+            <li>如果一条 2048 token 请求的 KV 要通过带宽 25GB/s 的网络从 prefill 实例传到 decode 实例，传输时间约多少 ms？相比典型 TTFT/TPOT 占比大吗？</li>
+            <li>一个业务：prompt 平均 2048 token、输出平均 64 token、QPS 高。PD 分离的收益大不大？资源和两阶段注意什么？</li>
+            <li>给定：batch 已经很大、GPU 算力接近满载且 decode 已经 compute-bound；输出需要高 temperature 采样、草稿模型和目标模型能力差距大。你会开投机解码吗？为什么？</li>
+          </ol>
+          <details class="answer">
+            <summary>对答案与解析</summary>
+            <p><strong>①</strong> α=0.9：k=4 期望 <code>(1-0.9^5)/0.1=(1-0.59049)/0.1≈4.10</code>；k=6 期望 <code>(1-0.9^7)/0.1≈(1-0.4783)/0.1≈5.22</code>。从 k=4 到 6 只多约 1.1 个 token，但草稿成本随 k 线性增加；实际应选使 <code>E/(1+k·c)</code> 最大的 k，并根据拒绝率动态调整，通常 k 在 3～5 左右权衡，别盲目拉大。</p>
+            <p><strong>②</strong> 2048 token KV = <code>2048×28672 ≈ 58.7 MB</code>；<code>58.7MB / 25GB/s ≈ 2.35ms</code>。相比 TTFT 几十到几百 ms 不算大，但相比 TPOT（如 20ms）占比不小，尤其高 QPS 时聚合流量（QPS×58MB）可能打满网络；所以要算带宽总量和调度/串行化开销。</p>
+            <p><strong>③</strong> 长 prompt 短输出意味着 prefill 计算占比高、decode 输出少，TTFT 是主要问题；PD 分离可以是可选项，但单卡/低并发时不一定划算；高 QPS 多卡时 prefill 池需要更多算力（比例按 prefill FLOPs/token 与 decode 吞吐实测）、decode 池按输出 token 流和 KV 容量配置；注意 KV 传输带宽、失败重试、两池独立扩容和空闲浪费，chunked prefill/prefix cache/多副本往往先于 PD。</p>
+            <p><strong>④</strong> 不建议开。batch 大且 compute-bound 时，投机解码的并行验证会增加每个位置的算力/显存开销，而 decode 本来已不是单纯带宽/串行受限；高温采样使草稿与目标分布差异大、接受率 α 低；草稿模型能力差距大同样导致接受率低。此时收益小甚至负收益，还可能拖慢整体延迟/吞吐、挤占显存；应先保持普通连续批处理/量化或优化 prefill，只有低 batch、延迟敏感、草稿对齐度高时再考虑投机。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv">自测</span>合上页面口述</div>
+        <div class="ex-body">
+          <ol>
+            <li>长上下文为什么贵？从显存和计算两个角度说明，并列出至少 5 种优化手段。</li>
+            <li>Prefill 和 Decode 的瓶颈有什么区别？PD 分离的收益来源和主要代价是什么？什么情况下不该用？</li>
+            <li>投机解码的期望产出公式和实际加速公式是什么？为什么最终输出分布仍然等价？什么场景适合/不适合开启？</li>
+          </ol>
+          <details class="answer">
+            <summary>查看答案与解析</summary>
+            <p><strong>①</strong> 显存：KV Cache 随序列长度线性增长，且并发×长度同时放大，长上下文挤占并发/易 OOM；计算：注意力分数矩阵 T×T，计算和显存约 O(T²)（不分块时），prefill FLOPs 也随 T 增加。优化：限制 max_model_len/截断或摘要、GQA/MQA/MLA、KV 量化、PagedAttention/prefix caching、滑动窗口/稀疏/线性注意力、但注意质量权衡、chunked prefill、多卡/上下文并行。</p>
+            <p><strong>②</strong> Prefill 一次处理 T token，权重读一次、算力大、算术强度高，compute-bound；decode 每步 1 token 读全部权重/KV，算术强度低、memory-bound。PD 分离让 prefill 不阻塞 decode、TPOT 更稳，且两池按各自瓶颈独立扩容/选择并行策略；代价是 KV 传输（带宽/延迟）、架构复杂、两池负载不均/空闲浪费、调度和失败处理。小集群/低 QPS/单卡/短上下文或 KV 传输太贵时不划算，可先用 chunked prefill/多副本。</p>
+            <p><strong>③</strong> 期望产出 <code>E=(1-α^(k+1))/(1-α)</code>（α 为接受率、k 为草稿数）；实际加速约 <code>E/(1+k·c)</code>，c 是草稿每 token 目标步成本比例；拒绝采样/接受规则保证接受后的 token 按目标分布采样、拒绝时回退目标采样，所以分布等价。适合低 batch/延迟敏感、草稿与目标分布接近、接受率高（代码/重复/蒸馏草稿）；不适合大 batch 已 compute-bound/带宽饱和、高温高多样性、草稿太慢/差距大、显存紧张。</p>
+          </details>
+        </div>
+      </div>
+
+      <p class="lesson-end"><strong>你现在能：</strong>对长上下文、PD 分离、投机解码做出有数字依据的取舍，并按系统设计框架给出完整推理服务方案。Part E 结束，把 E1–E5 的方案和清单结合 C/D 板块复习，就可以准备面试里的工程追问和项目讲述了。</p>
+    </section>
+
+
     <section id="part-d">
       <h2>Part D · 手撕代码：关掉手册，能自己写出来才算会</h2>
       <p>
@@ -7081,7 +7946,7 @@ print("输出 shape:", out.shape)</code></pre>
         <p>当天学完：完成检查点、练习和自测。隔天：只重做每节的“自测”和“轮到你写”，不要重读全文。一周后：用速查卡遮住右列自测，并混做 D 板块的题（比如今天哈希+采样+显存预算，不要只练一类）。混合练习会让大脑每次重新判断用哪招，比刷同类型题更能形成长期记忆。</p>
       </div>
 
-      <p class="lesson-end"><strong>你现在能：</strong>按五步法讲清一道手撕题，并用白纸自测发现和修补盲点。学完所有 41 节后，去做最后一节对照表里的阶段过关任务。</p>
+      <p class="lesson-end"><strong>你现在能：</strong>按五步法讲清一道手撕题，并用白纸自测发现和修补盲点。学完所有 46 节后，去做最后一节对照表里的阶段过关任务。</p>
     </section>
 
     <section id="cheatsheet">
@@ -7198,6 +8063,23 @@ print("输出 shape:", out.shape)</code></pre>
         </table>
       </div>
 
+      <h3>工程与系统设计速查</h3>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>主题</th><th>关键动作 / 数字</th><th>易错点</th></tr></thead>
+          <tbody>
+            <tr><td>PyTorch 训练步</td><td><code>zero_grad(set_to_none=True)</code> → 前向 loss → backward → step；梯度累积 k 次除 k；AMP 用 bf16 autocast，fp16 用 GradScaler</td><td>不清梯度/破坏计算图；忘记 eval/no_grad；GradScaler 与 bf16 混用</td></tr>
+            <tr><td>Activation checkpoint</td><td>每 k 层存边界、反向重算前向；显存↓计算↑约 30%</td><td>每层都 checkpoint 可能没收益；推理/无梯度时无效</td></tr>
+            <tr><td>Profiler / 导出</td><td>profiler 看算子时间线；compile 先 warmup；safetensors 存权重、torch.export/ONNX 导出图</td><td>用 profiler 测绝对性能；忽略 compile 首次编译；导出后不做数值对拍</td></tr>
+            <tr><td>Triton/Nsight 验收</td><td>fp32 参考 + allclose → warmup + CUDA Event 重复取中位数 → 算 achieved bandwidth → ncu 看 DRAM/occupancy/stall</td><td>先测速不验正确性；未同步；只测一次；分母用 BLOCK 导致错误</td></tr>
+            <tr><td>6GB 1.5B 容量</td><td>可用 5.1GB、权重 3.08、KV 预算 1.32GB、28KB/token、49432 token；max_num_seqs=8/TPOT30ms → 8.18s、0.98 QPS</td><td>KV 并发上限≠性能并发；忽略 TTFT/排队；OOM 先降并发</td></tr>
+            <tr><td>多 LoRA 多租户</td><td>7B r=16、7 矩阵×28 层 → 25.69M 参数、49MB/adapter；24GB 卡约 75 个；额外计算约 0.78%</td><td>每租户 merge 权重显存爆炸；跨租户 KV/缓存不隔离；混合 adapter batch 效率低</td></tr>
+            <tr><td>长上下文 / PD / 投机</td><td>32k KV 0.88GiB/请求；长 prompt compute-bound/prefill、decode memory-bound；投机期望 <code>E=(1-α^(k+1))/(1-α)</code></td><td>忽视 KV 传输成本；低并发盲目 PD；大 batch/compute-bound 或低 α 开投机</td></tr>
+          </tbody>
+        </table>
+      </div>
+
       <div class="note">
         <div class="hd">30 秒回答一个 Infra 概念的口述模板</div>
         <p>① <strong>定义一句：</strong>它是什么、解决什么问题。<br>
@@ -7212,7 +8094,7 @@ print("输出 shape:", out.shape)</code></pre>
       <h2><span class="sec-num">99</span>学习路线：按阶段过关，别按页数赶进度</h2>
 
       <p>
-        建议按 <strong>A → B → T → M → C → D</strong> 的顺序，每节走完“目标 → 热身 → 读完整知识讲解 → 做步骤到检查点 → 自己写 → 自测”。T 板块是 Transformer 架构全解析，建议在 B5/B6 之后集中学；M 板块补全 ML/DL 基础、对齐、训练流程与生成模型，可在 T 之后集中学；D 板块不需要整块时间，可以穿插每天做 1～2 题保持手感。不要按“今天看了 5 节”衡量进度，按“今天做通了几个检查点、能默写几个函数”衡量。
+        建议按 <strong>A → B → T → M → C → E → D</strong> 的顺序，每节走完“目标 → 热身 → 读完整知识讲解 → 做步骤到检查点 → 自己写 → 自测”。T 板块是 Transformer 架构全解析，建议在 B5/B6 之后集中学；M 板块补全 ML/DL 基础、对齐、训练流程与生成模型；E 板块放在 C 之后，把工程实战（PyTorch/Triton）和系统设计案例结合前面的算账一起练；D 板块不需要整块时间，可以穿插每天做 1～2 题保持手感。不要按“今天看了 5 节”衡量进度，按“今天做通了几个检查点、能默写几个函数”衡量。
       </p>
 
       <div class="table-wrap">
@@ -7224,6 +8106,7 @@ print("输出 shape:", out.shape)</code></pre>
             <tr><td><strong>T Transformer</strong></td><td>T1–T10：分词与位置编码、Block 与 MLP、注意力变体、训练稳定性、现代 LLM 组装、三大家族、MoE 与长上下文</td><td>画出完整 decoder-only 数据流与形状；精确算出 Qwen2.5-1.5B 参数量；手写 RoPE/因果注意力/GQA/SwiGLU 小实现；说清三类掩码与 MoE/长上下文方案</td></tr>
             <tr><td><strong>M ML/DL 基础</strong></td><td>M1–M6：MLP/反向传播、CNN/RNN/LSTM/ViT、评价指标、RLHF/PPO/GRPO/DPO、Scaling Law/数据工程、VAE/GAN/Diffusion/DiT</td><td>手推两层 MLP 梯度并数值对拍；算卷积/ViT/MLP 成本；算 precision/recall/F1、pass@k；算 PPO clip/GRPO 优势/四种方法显存；用 <code>C=6ND</code> 与 Chinchilla 做预算；说清扩散模型推理优化</td></tr>
             <tr><td><strong>C 系统</strong></td><td>C1–C6：Roofline、GPU 执行模型、集合通信、调度、显存预算、验证测量</td><td>算出 decode 吞吐上限；算 AllReduce 效率；算 6GB 卡 2048 并发；写出一次 allclose 对拍和 warmup 计时流程</td></tr>
+            <tr><td><strong>E 工程与系统设计</strong></td><td>E1–E5：PyTorch AMP/checkpoint/profiler/导出；Triton RMSNorm 与 Nsight 验收；6GB 容量规划、多 LoRA 多租户、长上下文/PD 分离/投机解码</td><td>写出规范 PyTorch 训练与导出模板；写 Triton RMSNorm 做对拍/计时/算带宽；完整讲出三个系统设计案例的账本、配置、降级和取舍</td></tr>
             <tr><td><strong>D 手撕</strong></td><td>D1–D4：复杂度、五模板、AI 手撕、面试表达</td><td>白纸写出五个模板和五个手写函数；用五步法讲清一道题并主动检查边界</td></tr>
           </tbody>
         </table>
@@ -7252,6 +8135,8 @@ print("输出 shape:", out.shape)</code></pre>
             <tr><td>C1 / C5</td><td>M4 推理服务、M7 调优</td><td>roofline、6GB 显存预算与降级顺序、PagedAttention</td></tr>
             <tr><td>C2</td><td>M5 算子入门、算子专项 O1–O9</td><td>warp / occupancy / 合并访存 / 共享内存分块</td></tr>
             <tr><td>C3 / C4</td><td>M11 多卡推理、M14 通信、专题 S 服务进阶</td><td>扩展效率、AllReduce 通信量、TTFT/TPOT、continuous batching</td></tr>
+            <tr><td>E1 / E2</td><td>M3/M5 训练与算子、算子专项 O1–O9</td><td>PyTorch AMP/checkpoint/profiler/compile/export；Triton kernel 对拍、计时、Nsight 分析</td></tr>
+            <tr><td>E3 / E4 / E5</td><td>M4 推理服务、M7 调优、专题 SD、专题 S</td><td>6GB 容量规划与降级；多 LoRA 多租户；长上下文/PD 分离/投机解码取舍</td></tr>
             <tr><td>C6 / D3</td><td>所有算子的“验证”步骤</td><td>怎么对拍正确性、怎么报性能数据、手写 softmax/LN/attention/LRU</td></tr>
             <tr><td>D1 / D2</td><td>—（面试/笔试自备）</td><td>复杂度、容器选型、五类高频模板</td></tr>
           </tbody>
@@ -7269,7 +8154,7 @@ print("输出 shape:", out.shape)</code></pre>
 
       <div class="callout note" style="margin-top:1.2rem">
         <div class="hd">和专精方向的关系</div>
-        <p>你的主线是<strong>推理引擎与推理优化</strong>，深入是<strong>算子/CUDA</strong>。<strong>B5、B6、T1–T8、M1–M6、C1、C4、C5</strong> 是推理引擎的数学与架构地基（注意力、KV Cache、Transformer 各组件、ML/DL 基础、对齐与训练流程、带宽瓶颈、调度指标、显存预算），<strong>A6、B8、T7、C2、C6</strong> 是算子/量化的地基（精度、量化误差、GPU 执行模型、验证方法）。学完这些再去看 curriculum 的 M4/M7/SD 和 M5/算子专项，会顺很多；面试前用速查卡和 D4 的白纸自测过一遍，能脱稿讲清就说明真的补上了。</p>
+        <p>你的主线是<strong>推理引擎与推理优化</strong>，深入是<strong>算子/CUDA</strong>。<strong>B5、B6、T1–T8、M1–M6、C1、C4、C5、E1–E5</strong> 是推理引擎的数学与架构地基（注意力、KV Cache、Transformer 各组件、ML/DL 基础、对齐与训练流程、带宽瓶颈、调度指标、显存预算、PyTorch/Triton 工程和系统设计案例），<strong>A6、B8、T7、C2、C6、E2</strong> 是算子/量化的地基（精度、量化误差、GPU 执行模型、验证方法、Nsight 分析）。学完这些再去看 curriculum 的 M4/M7/SD 和 M5/算子专项，会顺很多；面试前用速查卡和 D4 的白纸自测过一遍，能脱稿讲清就说明真的补上了。</p>
       </div>
     </section>
 
@@ -7277,7 +8162,7 @@ print("输出 shape:", out.shape)</code></pre>
 </div>
 
 <footer class="page-foot">
-  AI Infra 算法与理论手册 · 与 <code>ai-infra-curriculum.html</code> 配套使用 · 代码均在本机 Python 3.13 + NumPy 2.1.2 验证
+  AI Infra 算法与理论手册 · 与 <code>ai-infra-curriculum.html</code> 配套使用 · 可运行示例在本机 Python 3.13 + NumPy 2.1.2 验证；PyTorch/Triton 模板已做语法校验，需在对应 GPU/PyTorch 环境执行
 </footer>
 
 <script src="./assets/app.js"></script>
