@@ -1,0 +1,405 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Python 快速入门 · 面向 AI Infra 方向</title>
+<link rel="stylesheet" href="./assets/style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="brand" href="./index.html"><span class="dot"></span>Python 快速入门</a>
+    <nav class="topnav">
+      <a href="./index.html" class="on">首页</a>
+      <a href="./ch01-basics.html">1 基础</a>
+      <a href="./ch02-data.html">2 容器</a>
+      <a href="./ch03-oop.html">3 对象</a>
+      <a href="./ch04-stdlib.html">4 工程</a>
+      <a href="./ch05-performance.html">5 性能</a>
+      <a href="./ch06-numpy.html">6 NumPy</a>
+      <a href="./ch07-ai-infra.html">7 AI Infra</a>
+    </nav>
+  </div>
+</header>
+
+<div class="hero">
+  <div class="kicker">Python Crash Course · 面向 AI Infra 方向</div>
+  <h1>Python 从零讲到<span class="grad">能读懂 vLLM 和 PyTorch</span></h1>
+  <p class="lede">
+    这套教程和 C++ 那套是同一套方法：<strong>先给能跑的程序 → 拆开看为什么能跑 → 讲底层规则 → 用练习按在键盘前</strong>。
+    但 Python 的重点不一样：不像 C++ 要你管内存，Python 要你懂<strong>对象模型、容器底层、执行模型（GIL）和向量化</strong>——
+    这四件事决定你写的 AI 代码是能跑还是能跑得快。
+  </p>
+  <div class="hero-meta">
+    <span class="chip">解释器 <strong>Python 3.13.0</strong></span>
+    <span class="chip">已装 <strong>numpy 2.1.2 · pandas · scipy</strong></span>
+    <span class="chip">章数 <strong>7 章 + 63 题练习</strong></span>
+    <span class="chip">配套 <strong>code/ 可运行源码</strong></span>
+  </div>
+</div>
+
+<div class="layout">
+
+  <aside class="toc">
+    <div class="toc-title">本页目录</div>
+    <a href="#howto">怎么用这套教程</a>
+    <a href="#env">0.1 环境检查</a>
+    <a href="#venv">0.2 虚拟环境与 pip</a>
+    <a href="#why">0.3 为什么 AI Infra 用 Python</a>
+    <a href="#map">0.4 七章学习地图</a>
+    <a href="#pace">0.5 学习节奏与检查点</a>
+    <a href="#glossary">0.6 术语速查表</a>
+    <a href="#faq">0.7 新手十大坑</a>
+  </aside>
+
+  <main>
+
+    <section id="howto">
+      <h2><span class="sec-num">00</span>怎么用这套教程</h2>
+
+      <p>Python 语法少、上手快，但「会写脚本」和「能读 AI Infra 工程」之间隔着一层。这层差距不是语法，而是四件事：</p>
+
+      <ul>
+        <li><strong>对象模型</strong>：一切皆对象，变量是名字不是盒子，赋值不拷贝——搞不清这个，后面 NumPy 视图、PyTorch 共享内存全都会踩坑。</li>
+        <li><strong>容器底层</strong>：list 是动态数组、dict 是哈希表，各自的时间复杂度和行为都由底层决定。</li>
+        <li><strong>执行模型</strong>：CPython 有 GIL，所以「多线程」在 CPU 密集场景没用，推理服务要用 async + 多进程。</li>
+        <li><strong>向量化</strong>：AI 代码的性能不来自循环优化，来自「把循环交给 NumPy / PyTorch 的 C 层」。</li>
+      </ul>
+
+      <p>这套教程的每一章都在围绕这四点展开，最后第 7 章直接落到 <code>transformers</code> 推理、<code>FastAPI</code> 服务、<code>vLLM</code> 客户端——和你已有路线图对上。</p>
+
+      <div class="tip">
+        <div class="hd">和 C++ 教程的关系</div>
+        <p>两套是互补的，不是重复：<br>
+        <strong>C++</strong> 教你看懂底层——内存、指针、缓存、算子。<br>
+        <strong>Python</strong> 教你把上层跑起来——模型加载、数据处理、服务封装、调度。<br>
+        真实 AI Infra 项目就是 <strong>Python 编排 + C++/CUDA 加速</strong>（vLLM 的 scheduler 是 Python，kernel 是 CUDA/C++）。</p>
+      </div>
+    </section>
+
+    <section id="env">
+      <h2><span class="sec-num">01</span>环境检查</h2>
+
+      <p>你的机器上 Python 是 <strong>3.13.0</strong>，位置 <code>G:\python\python.exe</code>。先确认它在 PATH 里。</p>
+
+      <figure class="code">
+        <figcaption><span class="code-file">PowerShell</span><span class="tag">检查</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>python --version
+# 期望输出：Python 3.13.0
+
+where.exe python
+# 期望输出里包含 G:\python\python.exe</code></pre>
+      </figure>
+
+      <p>如果 <code>python</code> 找不到，临时加 PATH：</p>
+
+      <figure class="code">
+        <figcaption><span class="code-file">PowerShell</span><span class="tag">修复 PATH</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code># 只对当前窗口生效
+$env:Path = "G:\python;" + $env:Path
+
+# 永久生效（重开终端后）
+[Environment]::SetEnvironmentVariable("Path", "G:\python;" + [Environment]::GetEnvironmentVariable("Path", "User"), "User")</code></pre>
+      </figure>
+
+      <h3>看已装了什么</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">PowerShell</span><span class="tag">已装的关键库</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>python -m pip list</code></pre>
+      </figure>
+
+      <p>你这台机器上<strong>已经装好</strong>的：</p>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>库</th><th>版本</th><th>用途</th></tr></thead>
+          <tbody>
+            <tr><td><code>numpy</code></td><td>2.1.2</td><td>数值计算、向量化（第 6 章主力）</td></tr>
+            <tr><td><code>pandas</code></td><td>2.2.3</td><td>表格数据处理</td></tr>
+            <tr><td><code>scipy</code></td><td>1.14.1</td><td>科学计算</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p><strong>还没装</strong>的（第 7 章会用到，按需装）：</p>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>库</th><th>用途</th><th>建议安装位置</th></tr></thead>
+          <tbody>
+            <tr><td><code>torch</code></td><td>PyTorch 张量 + 训练</td><td><strong>WSL2 里装</strong>（Windows 原生也能装 CPU 版，但和 vLLM 路线不一致）</td></tr>
+            <tr><td><code>transformers</code></td><td>加载 HuggingFace 模型 + 分词器</td><td>WSL2</td></tr>
+            <tr><td><code>fastapi</code> + <code>uvicorn</code></td><td>推理服务 HTTP 接口</td><td>WSL2 或 Windows 都行</td></tr>
+            <tr><td><code>vllm</code></td><td>高性能推理引擎</td><td><strong>只建议 WSL2 / Linux</strong></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="warn">
+        <div class="hd">别直接在系统 Python 里乱装包</div>
+        <p>你的 <code>G:\python</code> 里已经装了很多东西（gymnasium、pygame 之类），这是系统环境。学习项目一律用<strong>虚拟环境</strong>，装崩了删掉目录重来就行，不会污染系统 Python。下一节讲。</p>
+      </div>
+    </section>
+
+    <section id="venv">
+      <h2><span class="sec-num">02</span>虚拟环境与 pip</h2>
+
+      <p>虚拟环境（venv）就是「一个独立的 Python 环境 + 一套独立的第三方包目录」。它是 Python 工程的第一课，也是新手最容易跳过、后来最后悔的一课。</p>
+
+      <h3>三条命令搞定</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">PowerShell</span><span class="tag">创建 / 激活 / 安装</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code># ① 在项目根目录创建虚拟环境（会生成 .venv 文件夹）
+python -m venv .venv
+
+# ② 激活（PowerShell）
+.\.venv\Scripts\Activate.ps1
+
+# 激活后提示符前面会多一个 (.venv)
+# 然后安装需要的包，都会装进 .venv，不影响系统
+python -m pip install numpy
+
+# ③ 退出
+deactivate</code></pre>
+      </figure>
+
+      <div class="warn">
+        <div class="hd">PowerShell 可能禁止运行激活脚本</div>
+        <p>报错 <code>因为在此系统上禁止运行脚本</code> 时，用<strong>不激活的写法</strong>更省事：</p>
+        <figure class="code">
+          <figcaption><span class="code-file">PowerShell</span><span class="tag">直接用 venv 里的 python</span><button class="copy" type="button">复制</button></figcaption>
+          <pre><code>.\.venv\Scripts\python.exe -m pip install numpy
+.\.venv\Scripts\python.exe your_script.py</code></pre>
+        </figure>
+        <p>或者一次性放开权限（只对当前用户）：<code>Set-ExecutionPolicy -Scope CurrentUser RemoteSigned</code>。</p>
+      </div>
+
+      <h3>pip 最常用的 5 个操作</h3>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>操作</th><th>命令</th></tr></thead>
+          <tbody>
+            <tr><td>安装</td><td><code>python -m pip install numpy</code></td></tr>
+            <tr><td>装指定版本</td><td><code>python -m pip install "numpy==2.1.2"</code></td></tr>
+            <tr><td>升级</td><td><code>python -m pip install --upgrade numpy</code></td></tr>
+            <tr><td>导出依赖清单</td><td><code>python -m pip freeze &gt; requirements.txt</code></td></tr>
+            <tr><td>按清单复现环境</td><td><code>python -m pip install -r requirements.txt</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="tip">
+        <div class="hd">为什么总写 <code>python -m pip</code> 而不是 <code>pip</code></div>
+        <p>因为机器上可能有多个 Python（系统 Python、venv、conda、WSL 里的）。直接敲 <code>pip</code> 可能装到了另一个 Python 里，然后你在当前解释器里 import 失败，特别迷惑。<code>python -m pip</code> 保证「安装在当前这个 python 下」。</p>
+      </div>
+    </section>
+
+    <section id="why">
+      <h2><span class="sec-num">03</span>为什么 AI Infra 用 Python</h2>
+
+      <p>你可能会问：既然 C++ 更快，为什么 PyTorch、vLLM、transformers 都是 Python 写的？答案是<strong>分层</strong>：</p>
+
+      <pre class="diagram"><span class="hl">AI 系统的真实分层</span>
+
+  用户代码        Python        <span class="dim">模型定义、训练循环、数据处理</span>
+      ▼
+  编排层          Python        <span class="dim">vLLM scheduler、请求调度、KV cache 管理</span>
+      ▼
+  算子接口层      Python + C++  <span class="dim">PyTorch ATen、自定义算子绑定（pybind11）</span>
+      ▼
+  算子实现        CUDA / C++    <span class="dim">attention、GEMM、量化 kernel</span>
+      ▼
+  硬件            GPU           <span class="dim">Tensor Core、显存带宽</span>
+
+<span class="hl">规律：越往上越需要"改得动"，越往下越需要"跑得快"。</span>
+Python 的优势是"改得动"——胶水语言、生态全、迭代快。
+所以 Python 干编排，C++/CUDA 干重活。</pre>
+
+      <p>所以学 Python 的目标不是「写出最快的 Python」，而是<strong>能读懂并改动上层编排逻辑</strong>，同时知道哪部分必须交给底层。</p>
+
+      <div class="note">
+        <div class="hd">这套教程的 Python 重点</div>
+        <p>不是教你「所有语法」，而是教你：① 读懂大工程的 Python；② 写出向量化的高效数值代码；③ 知道 GIL 和异步对推理服务的影响；④ 能接上 PyTorch / transformers / vLLM。</p>
+      </div>
+    </section>
+
+    <section id="map">
+      <h2><span class="sec-num">04</span>七章学习地图</h2>
+
+      <p>顺序同样不要跳：第 1 章的对象模型是第 2 章容器行为、第 6 章 NumPy 视图的地基。</p>
+
+      <div class="grid-cards">
+        <a class="card" href="./ch01-basics.html">
+          <div class="c-num">CHAPTER 01</div>
+          <div class="c-title">语言基础：搞清楚"变量是名字"</div>
+          <div class="c-desc">对象模型、动态类型、数字与字符串、f-string、条件循环、函数参数、可变默认值陷阱、作用域 LEGB。</div>
+          <div class="c-tags"><span>对象模型</span><span>字符串</span><span>函数</span><span>作用域</span></div>
+        </a>
+        <a class="card" href="./ch02-data.html">
+          <div class="c-num">CHAPTER 02</div>
+          <div class="c-title">容器：list / dict 的底层长什么样</div>
+          <div class="c-desc">list 动态数组、dict 哈希表、tuple/set、切片、推导式、迭代器与生成器、深浅拷贝。</div>
+          <div class="c-tags"><span>list</span><span>dict</span><span>生成器</span><span>浅拷贝</span></div>
+        </a>
+        <a class="card" href="./ch03-oop.html">
+          <div class="c-num">CHAPTER 03</div>
+          <div class="c-title">类与对象：dunder 方法才是灵魂</div>
+          <div class="c-desc">属性与 property、继承、多态、__call__/__len__/__getitem__、dataclass、异常、with 语句。</div>
+          <div class="c-tags"><span>属性</span><span>dunder</span><span>dataclass</span><span>上下文</span></div>
+        </a>
+        <a class="card" href="./ch04-stdlib.html">
+          <div class="c-num">CHAPTER 04</div>
+          <div class="c-title">工程化：从脚本到可维护项目</div>
+          <div class="c-desc">模块与包、pathlib、json、collections、itertools、functools、typing、logging、argparse、项目结构。</div>
+          <div class="c-tags"><span>模块</span><span>typing</span><span>logging</span><span>项目结构</span></div>
+        </a>
+        <a class="card" href="./ch05-performance.html">
+          <div class="c-num">CHAPTER 05</div>
+          <div class="c-title">执行模型：GIL、并发与性能</div>
+          <div class="c-desc">CPython 字节码、GIL 真相、threading / multiprocessing / asyncio 三者选择、timeit、cProfile。</div>
+          <div class="c-tags"><span>GIL</span><span>asyncio</span><span>多进程</span><span>profile</span></div>
+        </a>
+        <a class="card" href="./ch06-numpy.html">
+          <div class="c-num">CHAPTER 06</div>
+          <div class="c-title">NumPy 与向量化：把循环交给 C 层</div>
+          <div class="c-desc">ndarray 内存布局、dtype、shape/stride、视图与拷贝、广播、布尔索引、矩阵运算、实测加速。</div>
+          <div class="c-tags"><span>ndarray</span><span>广播</span><span>视图</span><span>向量化</span></div>
+        </a>
+        <a class="card" href="./ch07-ai-infra.html">
+          <div class="c-num">CHAPTER 07</div>
+          <div class="c-title">衔接 AI Infra：训练、推理、服务</div>
+          <div class="c-desc">PyTorch 最小训练闭环、transformers 加载模型、FastAPI 推理服务、vLLM 客户端、评测指标。</div>
+          <div class="c-tags"><span>PyTorch</span><span>transformers</span><span>FastAPI</span><span>vLLM</span></div>
+        </a>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>章</th><th>核心问题</th><th>学完你应该能</th></tr></thead>
+          <tbody>
+            <tr><td>1</td><td>变量、对象、赋值到底是什么关系</td><td>解释为什么 <code>a = b</code> 改 b 会影响 a，能写带函数的小工具</td></tr>
+            <tr><td>2</td><td>数据放什么容器、为什么会慢</td><td>选对容器、用推导式替代 for 构造、写出生成器</td></tr>
+            <tr><td>3</td><td>类怎么和 Python 语法配合</td><td>写出带 <code>__init__</code>/<code>__call__</code>/<code>__enter__</code> 的类，看懂 <code>nn.Module</code></td></tr>
+            <tr><td>4</td><td>真实项目怎么组织</td><td>拆分模块、用 venv 隔离、写日志和命令行参数</td></tr>
+            <tr><td>5</td><td>为什么多线程没有变快</td><td>说清 GIL、选对并发模型、对一个函数做性能剖析</td></tr>
+            <tr><td>6</td><td>为什么 NumPy 比 for 循环快百倍</td><td>用向量化重写数值代码，解释视图和 stride</td></tr>
+            <tr><td>7</td><td>怎么把模型跑成服务</td><td>写出最小训练循环、加载 HF 模型推理、起一个 FastAPI 服务</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="pace">
+      <h2><span class="sec-num">05</span>学习节奏与检查点</h2>
+
+      <p>有 C++ 基础的话，前 4 章 3 天能过，第 5、6 章各花 2 天，第 7 章边装环境边跑。同样，<strong>每章过检查点再往下</strong>。</p>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>阶段</th><th>内容</th><th>通过标准（自测）</th></tr></thead>
+          <tbody>
+            <tr>
+              <td>第 1 天</td><td>第 1 章</td>
+              <td>能解释 <code>a = [1,2]; b = a; b.append(3)</code> 后 a 是什么；能说清 <code>def f(x=[])</code> 的坑</td>
+            </tr>
+            <tr>
+              <td>第 2 天</td><td>第 2 章</td>
+              <td>不看资料说出 list 和 dict 的查找复杂度及原因；能写列表推导式和生成器函数</td>
+            </tr>
+            <tr>
+              <td>第 3 天</td><td>第 3 章</td>
+              <td>写一个带 <code>__enter__/__exit__</code> 的计时器类；解释 <code>__call__</code> 和普通方法区别</td>
+            </tr>
+            <tr>
+              <td>第 4 天</td><td>第 4 章</td>
+              <td>把第 3 章的练习拆成包，能 <code>python -m pkg.main</code> 运行，日志输出到文件</td>
+            </tr>
+            <tr>
+              <td>第 5～6 天</td><td>第 5、6 章</td>
+              <td>能解释 GIL 为什么让多线程对 CPU 密集无效；向量化改写一个嵌套循环并实测加速比</td>
+            </tr>
+            <tr>
+              <td>第 7 天</td><td>第 7 章</td>
+              <td>跑通最小训练循环；起一个 FastAPI 服务并 curl 通；调通一次 vLLM 客户端</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="tip">
+        <div class="hd">自测方式</div>
+        <p>合上教程，用白纸写下：「<code>a = [1, 2, 3]; b = a[1:]</code> 之后，修改 b[0] 会不会影响 a？为什么？」<br>
+        能说清「切片是拷贝、NumPy 切片是视图」，说明第 1、2、6 章串起来了。</p>
+      </div>
+    </section>
+
+    <section id="glossary">
+      <h2><span class="sec-num">06</span>术语速查表</h2>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>术语</th><th>一句话解释</th><th>详见</th></tr></thead>
+          <tbody>
+            <tr><td>对象</td><td>内存里的一块数据 + 它的类型信息，Python 里一切都是对象</td><td>第 1 章</td></tr>
+            <tr><td>引用</td><td>变量名到对象的绑定关系；赋值是绑定，不是复制数据</td><td>第 1 章</td></tr>
+            <tr><td>可变 / 不可变</td><td>list 可变（能原地改），tuple/str/int 不可变</td><td>第 2 章</td></tr>
+            <tr><td>哈希表</td><td>dict/set 的底层，通过 hash(key) 直接定位，平均 O(1)</td><td>第 2 章</td></tr>
+            <tr><td>迭代器 / 生成器</td><td>能逐个吐出元素的对象；生成器是写迭代器的快捷方式，惰性求值</td><td>第 2 章</td></tr>
+            <tr><td>dunder</td><td>双下划线方法（<code>__init__</code>），Python 语法调用的隐藏钩子</td><td>第 3 章</td></tr>
+            <tr><td>装饰器</td><td>接收函数返回新函数的高阶函数，<code>@decorator</code> 语法糖</td><td>第 4 章</td></tr>
+            <tr><td>GIL</td><td>全局解释器锁：同一时刻只有一个线程执行 Python 字节码</td><td>第 5 章</td></tr>
+            <tr><td>协程 / asyncio</td><td>单线程事件循环实现的并发，适合 IO 密集（网络请求）</td><td>第 5 章</td></tr>
+            <tr><td>向量化</td><td>用数组整体操作代替逐元素循环，让循环在 C 层执行</td><td>第 6 章</td></tr>
+            <tr><td>广播 broadcast</td><td>不同 shape 的数组自动对齐规则，避免写循环</td><td>第 6 章</td></tr>
+            <tr><td>视图 view</td><td>共享底层内存的新数组对象，改视图会改原数组</td><td>第 6 章</td></tr>
+            <tr><td>autograd</td><td>PyTorch 的自动求导，记录计算图反向传播梯度</td><td>第 7 章</td></tr>
+            <tr><td>tokenizer</td><td>把文本转成 token id 序列的组件，模型输入前必经步骤</td><td>第 7 章</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="faq">
+      <h2><span class="sec-num">07</span>新手十大坑（踩的时候回来对号入座）</h2>
+
+      <ol>
+        <li><strong>可变默认参数</strong>：<code>def f(x=[])</code> 的列表在多次调用间共享，会越积越多。用 <code>x=None</code> 代替。</li>
+        <li><strong><code>a = b</code> 不是拷贝</strong>：两个名字指向同一个 list，改一个另一个也变。要拷贝用 <code>b = a.copy()</code> 或 <code>list(a)</code>。</li>
+        <li><strong>浅拷贝陷阱</strong>：<code>b = a.copy()</code> 只拷一层，嵌套列表还是共享的。需要 <code>copy.deepcopy</code>。</li>
+        <li><strong>遍历时删除</strong>：<code>for x in lst: lst.remove(x)</code> 会漏元素。用推导式生成新列表。</li>
+        <li><strong>浮点相等</strong>：<code>0.1 + 0.2 == 0.3</code> 是 <code>False</code>。用 <code>math.isclose</code> 或 <code>abs(a-b) &lt; 1e-9</code>。</li>
+        <li><strong>整数除法</strong>：<code>7 / 2</code> 是 3.5（真除法），<code>7 // 2</code> 才是 3（地板除）。和 C++ 相反。</li>
+        <li><strong>缩进错误</strong>：混用 Tab 和空格会报 <code>TabError</code>。统一 4 空格。</li>
+        <li><strong>修改迭代中的 dict</strong>：<code>for k in d: del d[k]</code> 报 <code>RuntimeError: dictionary changed size</code>。先 <code>list(d)</code> 或 <code>list(d.items())</code>。</li>
+        <li><strong>循环里拼字符串</strong>：<code>s += x</code> 在大量循环里慢，用 <code>''.join(parts)</code>。</li>
+        <li><strong>用 for 循环算数组</strong>：在 AI 代码里这是最大的性能杀手，全部换成 NumPy/PyTorch 向量化。</li>
+      </ol>
+
+      <div class="note">
+        <div class="hd">心态提示</div>
+        <p>Python 报错比 C++ 友好得多——有清晰的 traceback 和错误类型。养成习惯：<strong>从 traceback 最下面一行往上读</strong>，最后一行是错误类型和消息，上面是调用栈，<code>File "...", line N</code> 是你该去看的地方。</p>
+      </div>
+
+      <div class="pager">
+        <a class="next" href="./ch01-basics.html">
+          <span class="dir">下一章 →</span>
+          <span class="ttl">第 1 章 · 语言基础</span>
+        </a>
+      </div>
+    </section>
+
+  </main>
+</div>
+
+<footer class="page-foot">
+  Python 快速入门 · 配套源码在 <code>code/</code> 目录，每章一个可独立运行的 .py
+</footer>
+
+<script src="./assets/app.js"></script>
+</body>
+</html>

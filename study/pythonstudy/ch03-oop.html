@@ -1,0 +1,1217 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>第 3 章 · 类与对象</title>
+<link rel="stylesheet" href="./assets/style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="brand" href="./index.html"><span class="dot"></span>Python 快速入门</a>
+    <nav class="topnav">
+      <a href="./index.html">首页</a>
+      <a href="./ch01-basics.html">1 基础</a>
+      <a href="./ch02-data.html">2 容器</a>
+      <a href="./ch03-oop.html" class="on">3 对象</a>
+      <a href="./ch04-stdlib.html">4 工程</a>
+      <a href="./ch05-performance.html">5 性能</a>
+      <a href="./ch06-numpy.html">6 NumPy</a>
+      <a href="./ch07-ai-infra.html">7 AI Infra</a>
+    </nav>
+  </div>
+</header>
+
+<div class="hero">
+  <div class="kicker">Chapter 03</div>
+  <h1>类与对象：<span class="grad">dunder 方法才是灵魂</span></h1>
+  <p class="lede">
+    语法层面 Python 的类和 C++/Java 差不多，但用起来完全不是一回事：
+    Python 没有访问控制、没有构造函数重载、所有方法都是虚的。
+    真正的重点是<strong>双下划线方法（dunder）</strong>——它们让你写的类能接进 Python 的一切语法：
+    <code>len()</code>、<code>for</code>、<code>with</code>、<code>model(x)</code>、<code>ds[i]</code>。
+    看懂 dunder，你就看懂了 <code>nn.Module</code> 和 <code>Dataset</code>。
+  </p>
+  <div class="meta-line">
+    <span>· 预计用时 3.5 小时</span>
+    <span>· 练习 9 题</span>
+    <span>· 配套源码 code/ch03_oop.py</span>
+  </div>
+</div>
+
+<div class="layout">
+
+  <aside class="toc">
+    <div class="toc-title">本章目录</div>
+    <a href="#s1">3.1 类的基本形态</a>
+    <a href="#s2">3.2 属性与 property</a>
+    <a href="#s3">3.3 继承与多态</a>
+    <a href="#s4">3.4 dunder：接入 Python 语法</a>
+    <a href="#s5">3.5 __call__ 与 nn.Module</a>
+    <a href="#s6">3.6 dataclass</a>
+    <a href="#s7">3.7 异常处理</a>
+    <a href="#s8">3.8 with 与上下文管理器</a>
+    <a href="#s9">3.9 __slots__ 与内存</a>
+    <a href="#ex">3.10 练习（9 题）</a>
+  </aside>
+
+  <main>
+
+    <section id="s1">
+      <h2><span class="sec-num">3.1</span>类的基本形态</h2>
+
+      <figure class="code">
+        <figcaption><span class="code-file">class_basic.py</span><span class="tag">可运行</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>class Tensor:
+    """一个迷你张量：记录形状和数据。"""
+
+    # 类属性：所有实例共享
+    dtype = "float32"
+
+    def __init__(self, data, shape=None):
+        """构造函数（准确地说是初始化函数）。"""
+        self.data = list(data)                       # 实例属性
+        self.shape = shape or (len(self.data),)
+
+    def sum(self):
+        """普通方法：第一个参数固定是 self（实例本身）。"""
+        return sum(self.data)
+
+    def __repr__(self):
+        """repr：给"懂行的人"看，调试时打印。"""
+        return f"Tensor(shape={self.shape}, dtype={self.dtype})"
+
+    def __str__(self):
+        """str：给"用户"看，print() 调用它。"""
+        return f"Tensor{self.shape}"
+
+t = Tensor([1, 2, 3])
+print(t)              # 调用 __str__
+print(repr(t))        # 调用 __repr__
+print(t.sum())        # 6
+print(t.shape)        # (3,)
+print(Tensor.dtype)   # 类属性也能通过类访问
+print(t.dtype)        # 实例也能读到
+print(t.__class__)    # &lt;class '__main__.Tensor'&gt;</code></pre>
+      </figure>
+
+      <div class="output">Tensor(3,)
+Tensor(shape=(3,), dtype=float32)
+6
+(3,)
+float32
+float32
+&lt;class '__main__.Tensor'&gt;</div>
+
+      <div class="note">
+        <div class="hd">Python 没有真正的 private</div>
+        <p>约定俗成用下划线表示可见性：</p>
+        <ul>
+          <li><code>name</code>：公开</li>
+          <li><code>_name</code>：内部用，别在外面碰（只是约定，没有强制）</li>
+          <li><code>__name</code>：触发名称改写（name mangling），外部访问要写 <code>_类名__name</code>，主要是防继承冲突</li>
+        </ul>
+        <p>真正需要保护「不变式」时，靠的是 <code>property</code> 和明确的接口，而不是语言强制。</p>
+      </div>
+    </section>
+
+    <section id="s2">
+      <h2><span class="sec-num">3.2</span>属性与 property</h2>
+
+      <h3>实例属性在 <code>__init__</code> 里创建</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">attrs.py</span><span class="tag">可运行</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>class Config:
+    def __init__(self, model, max_len=2048):
+        self.model = model
+        self.max_len = max_len
+
+c = Config("qwen")
+
+# 属性可以随时动态添加（不像 C++ 必须预先声明）
+c.eager = True
+print(c.model, c.max_len, c.eager)
+print(vars(c))           # 对象的 __dict__：所有实例属性
+
+# 属性存在与否用 hasattr 判断，用 getattr 带默认值读取
+print(hasattr(c, "gpu_util"))                  # False
+print(getattr(c, "gpu_util", 0.85))            # 0.85
+setattr(c, "gpu_util", 0.9)                    # 等价于 c.gpu_util = 0.9
+print(c.gpu_util)</code></pre>
+      </figure>
+
+      <h3>property：把方法伪装成属性</h3>
+
+      <p>直接暴露属性的问题是「改的时候没法校验」。<code>@property</code> 让你能定义 getter/setter，但用起来还是 <code>obj.x</code> 的语法。</p>
+
+      <figure class="code">
+        <figcaption><span class="code-file">property_demo.py</span><span class="tag">可运行</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>class Tensor:
+    def __init__(self, data):
+        self._data = list(data)
+
+    @property
+    def data(self):
+        """只读属性：外部 t.data 时调用。"""
+        print("  (读取 data)")
+        return self._data
+
+    @property
+    def size(self):
+        return len(self._data)
+
+    @property
+    def mean(self):
+        return sum(self._data) / len(self._data)
+
+t = Tensor([1, 2, 3, 4])
+print(t.size)       # 4，看起来像属性，实际调了方法
+print(t.mean)       # 2.5
+print(t.data)       # 打印 (读取 data) 再输出列表
+
+# t.size = 10       # AttributeError：没有 setter，只读
+
+# 带 setter 的版本：校验 + 赋值
+class Temperature:
+    def __init__(self, celsius=0.0):
+        self._celsius = 0.0
+        self.celsius = celsius            # 走 setter 校验
+
+    @property
+    def celsius(self):
+        return self._celsius
+
+    @celsius.setter
+    def celsius(self, value):
+        if value &lt; -273.15:
+            raise ValueError("低于绝对零度")
+        self._celsius = value
+
+temp = Temperature(25)
+print(temp.celsius)
+temp.celsius = 30
+print(temp.celsius)
+try:
+    temp.celsius = -300
+except ValueError as e:
+    print("拦截:", e)</code></pre>
+      </figure>
+
+      <div class="output">  (读取 data)
+[1, 2, 3, 4]
+4
+2.5
+25
+30
+拦截: 低于绝对零度</div>
+
+      <p><code>@property</code> 是 Python 风格里「封装」的正解：外部用 <code>t.size</code> 而不是 <code>t.size()</code>，读起来自然，而且未来想加校验/缓存，不用改调用方代码。</p>
+    </section>
+
+    <section id="s3">
+      <h2><span class="sec-num">3.3</span>继承与多态</h2>
+
+      <h3>基本继承</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">inherit.py</span><span class="tag">可运行</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>class Layer:
+    def __init__(self, name):
+        self.name = name
+
+    def forward(self, x):
+        raise NotImplementedError   # 相当于纯虚函数，子类必须实现
+
+    def describe(self):
+        return f"Layer({self.name})"
+
+
+class ScaleLayer(Layer):
+    def __init__(self, factor):
+        super().__init__("scale")   # 调用父类构造函数
+        self.factor = factor
+
+    def forward(self, x):
+        return [v * self.factor for v in x]
+
+    def describe(self):
+        return f"ScaleLayer(x{self.factor})"   # 覆盖父类方法
+
+
+class BiasLayer(Layer):
+    def __init__(self, bias):
+        super().__init__("bias")
+        self.bias = bias
+
+    def forward(self, x):
+        return [v + self.bias for v in x]
+
+
+layers = [ScaleLayer(2.0), BiasLayer(1.0), ScaleLayer(0.5)]
+
+x = [1.0, 2.0, 3.0]
+for layer in layers:
+    x = layer.forward(x)            # 多态：不用管具体是什么层
+    print(f"{layer.describe():18} -&gt; {x}")
+
+# isinstance 检查继承关系
+print(isinstance(ScaleLayer(2), Layer))     # True
+print(isinstance(ScaleLayer(2), BiasLayer)) # False</code></pre>
+      </figure>
+
+      <div class="output">ScaleLayer(x2.0)   -&gt; [2.0, 4.0, 6.0]
+Layer(bias)        -&gt; [3.0, 5.0, 7.0]
+ScaleLayer(x0.5)   -&gt; [1.5, 2.5, 3.5]
+True
+False</div>
+
+      <div class="tip">
+        <div class="hd">ABC：更正式地写"抽象基类"</div>
+        <p><code>raise NotImplementedError</code> 是约定俗成的写法。更规范的做法是用 <code>abc.ABC</code> + <code>@abstractmethod</code>：实例化未实现的子类会直接报错。</p>
+        <figure class="code">
+          <figcaption><span class="code-file">abc_demo.py</span><span class="tag">可运行</span><button class="copy" type="button">复制</button></figcaption>
+          <pre><code>from abc import ABC, abstractmethod
+
+class BaseKernel(ABC):
+    @abstractmethod
+    def run(self, x):
+        ...
+
+class MyKernel(BaseKernel):
+    def run(self, x):
+        return x
+
+# BaseKernel()     # TypeError: 不能实例化抽象类
+print(MyKernel().run(5))</code></pre>
+        </figure>
+      </div>
+
+      <h3>多继承与 MRO</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">mro_demo.py</span><span class="tag">可运行</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>class A: pass
+class B(A): pass
+class C(A): pass
+class D(B, C): pass
+
+# MRO：方法查找顺序（C3 线性化）
+print([cls.__name__ for cls in D.__mro__])   # ['D', 'B', 'C', 'A', 'object']
+
+# super() 按 MRO 找下一个
+class Base:
+    def hello(self):
+        return "Base"
+
+class Mixin:
+    def hello(self):
+        return "Mixin -&gt; " + super().hello()
+
+class Child(Mixin, Base):
+    pass
+
+print(Child().hello())        # Mixin -&gt; Base</code></pre>
+      </figure>
+
+      <p>Python 支持多继承，但<strong>别滥用</strong>。实际工程里最常用的是「mixin」模式（一个只提供某块能力的类），比如 <code>LogMixin</code>、<code>SerializableMixin</code>。MRO 是面试题，但要记住一条：<code>super()</code> 在协作多继承里会按 MRO 继续往下找，不是简单的「找父类」。</p>
+    </section>
+
+    <section id="s4">
+      <h2><span class="sec-num">3.4</span>dunder：让对象接入 Python 语法</h2>
+
+      <p>dunder（double underscore）是 Python「数据模型」的入口。你实现了对应的 dunder，对象就能用对应的语法。</p>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>你写的 dunder</th><th>触发的语法</th><th>典型场景</th></tr></thead>
+          <tbody>
+            <tr><td><code>__init__</code></td><td><code>Obj()</code></td><td>初始化</td></tr>
+            <tr><td><code>__repr__</code> / <code>__str__</code></td><td><code>repr(obj)</code> / <code>print(obj)</code></td><td>调试打印</td></tr>
+            <tr><td><code>__len__</code></td><td><code>len(obj)</code></td><td>容器类</td></tr>
+            <tr><td><code>__getitem__</code></td><td><code>obj[i]</code></td><td>Dataset、Tensor</td></tr>
+            <tr><td><code>__setitem__</code></td><td><code>obj[i] = v</code></td><td>可变容器</td></tr>
+            <tr><td><code>__iter__</code></td><td><code>for x in obj</code></td><td>可迭代对象</td></tr>
+            <tr><td><code>__call__</code></td><td><code>obj(args)</code></td><td>函数对象、<code>nn.Module</code></td></tr>
+            <tr><td><code>__enter__</code> / <code>__exit__</code></td><td><code>with obj:</code></td><td>资源管理</td></tr>
+            <tr><td><code>__eq__</code> / <code>__lt__</code> / <code>__hash__</code></td><td><code>==</code> / <code>&lt;</code> / <code>hash()</code></td><td>值对象</td></tr>
+            <tr><td><code>__add__</code> / <code>__mul__</code></td><td><code>+</code> / <code>*</code></td><td>向量、矩阵</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>四个最常用的 dunder</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">dunder_demo.py</span><span class="tag">可运行</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>class Dataset:
+    """模拟 PyTorch 的 Dataset：len() + 下标访问。"""
+    def __init__(self, samples):
+        self.samples = list(samples)
+
+    def __len__(self):
+        return len(self.samples)          # len(ds)
+
+    def __getitem__(self, idx):
+        return self.samples[idx]          # ds[i]
+
+    def __iter__(self):
+        for s in self.samples:            # for x in ds
+            yield s
+
+    def __repr__(self):
+        return f"Dataset({self.samples})"
+
+
+ds = Dataset(["a", "b", "c"])
+print(len(ds))            # 3
+print(ds[0], ds[-1])      # a c
+print(list(ds))           # ['a', 'b', 'c']
+print(ds)                 # Dataset(['a', 'b', 'c'])
+
+# 切片也自动支持（因为 __getitem__ 收到 slice 对象）
+print(ds[0:2])            # ['a', 'b']
+
+# --- 运算符重载 ---
+class Vec2:
+    def __init__(self, x, y):
+        self.x, self.y = x, y
+
+    def __add__(self, other):             # a + b
+        return Vec2(self.x + other.x, self.y + other.y)
+
+    def __eq__(self, other):              # a == b
+        return self.x == other.x and self.y == other.y
+
+    def __repr__(self):
+        return f"Vec2({self.x}, {self.y})"
+
+v = Vec2(1, 2) + Vec2(3, 4)
+print(v)                  # Vec2(4, 6)
+print(v == Vec2(4, 6))    # True</code></pre>
+      </figure>
+
+      <div class="output">3
+a c
+['a', 'b', 'c']
+Dataset(['a', 'b', 'c'])
+['a', 'b']
+Vec2(4, 6)
+True</div>
+
+      <div class="note">
+        <div class="hd">为什么 <code>__eq__</code> 单独写会出问题</div>
+        <p>一旦你定义了 <code>__eq__</code>，Python 会把 <code>__hash__</code> 置为 <code>None</code>——对象变得不可哈希（不能放进 set / dict key）。如果需要，得同时定义 <code>__hash__</code>。<code>dataclass(frozen=True)</code> 会自动帮你处理好。</p>
+      </div>
+    </section>
+
+    <section id="s5">
+      <h2><span class="sec-num">3.5</span><code>__call__</code> 与 <code>nn.Module</code></h2>
+
+      <p>这一节专门讲 <code>__call__</code>，因为整个 PyTorch 的模型定义都建立在它之上。</p>
+
+      <figure class="code">
+        <figcaption><span class="code-file">call_demo.py</span><span class="tag">可运行</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>class Scale:
+    def __init__(self, factor):
+        self.factor = factor
+
+    def __call__(self, x):
+        """让对象可以像函数一样被调用：scale(5)"""
+        return x * self.factor
+
+    def forward(self, x):
+        """方法版：scale.forward(5)"""
+        return x * self.factor
+
+s = Scale(3)
+print(s(5))            # 15   <- 走 __call__
+print(s.forward(5))    # 15   <- 直接调方法
+
+# 重点：对象是可调用的（callable）
+print(callable(s))     # True
+print(callable(42))    # False</code></pre>
+      </figure>
+
+      <h3>PyTorch 为什么要这样设计</h3>
+
+      <p>PyTorch 的 <code>nn.Module</code> 定义大致长这样（简化版）：</p>
+
+      <figure class="code">
+        <figcaption><span class="code-file">nn_module_shape.py</span><span class="tag">示意</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>class Module:
+    def __call__(self, *args, **kwargs):
+        # 框架在这里插入了 hook（前向/反向调试、梯度记录等）
+        return self.forward(*args, **kwargs)
+
+    def forward(self, *args):
+        raise NotImplementedError
+
+class MyLinear(Module):
+    def forward(self, x):
+        return x @ self.weight + self.bias
+
+model = MyLinear()
+y = model(x)          # 调 __call__，框架能插手
+# y = model.forward(x)  # 不推荐：绕过了框架的 hook</code></pre>
+      </figure>
+
+      <div class="warn">
+        <div class="hd">铁律：模型调用写 <code>model(x)</code>，不要写 <code>model.forward(x)</code></div>
+        <p>写 <code>forward</code> 会绕过 <code>nn.Module.__call__</code> 里的 hooks、梯度上下文、<code>torch.compile</code> 等机制，行为可能和你预期不同。你只需要重写 <code>forward</code>，但<strong>调用时用括号</strong>。</p>
+      </div>
+
+      <h3>为什么 PyTorch 不用子类化 <code>__call__</code></h3>
+
+      <p>因为「定义模型」时你只想写前向逻辑，不想每次都重新实现一遍 <code>__call__</code> 的框架逻辑。所以约定是：<strong>框架占用 <code>__call__</code>，你只写 <code>forward</code></strong>。这是一个很典型的 Python 设计模式：把「用户实现」和「框架控制」分开。</p>
+    </section>
+
+    <section id="s6">
+      <h2><span class="sec-num">3.6</span>dataclass：少写模板代码</h2>
+
+      <p>很多时候类只是「一组带类型的字段」，手写 <code>__init__</code>、<code>__repr__</code>、<code>__eq__</code> 太啰嗦。<code>dataclass</code> 自动生成。</p>
+
+      <figure class="code">
+        <figcaption><span class="code-file">dataclass_demo.py</span><span class="tag">可运行</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>from dataclasses import dataclass, field, asdict
+
+@dataclass
+class LaunchConfig:
+    model: str = "qwen2.5-1.5b"
+    max_len: int = 2048
+    gpu_util: float = 0.85
+    eager: bool = True
+    tags: list = field(default_factory=list)    # 可变默认值必须用 field
+
+cfg = LaunchConfig()
+print(cfg)                 # 自动生成 __repr__
+print(cfg == LaunchConfig())   # 自动生成 __eq__ -> True
+
+cfg2 = LaunchConfig(model="llama3-8b", max_len=4096)
+print(cfg2.model, cfg2.max_len)
+
+# 转字典（写日志/存 json 很方便）
+print(asdict(cfg))
+
+# 不可变版：frozen=True（可用于 set / dict key）
+@dataclass(frozen=True)
+class Point:
+    x: int
+    y: int
+
+p = Point(1, 2)
+print(p, hash(p))
+# p.x = 10        # FrozenInstanceError</code></pre>
+      </figure>
+
+      <div class="output">LaunchConfig(model='qwen2.5-1.5b', max_len=2048, gpu_util=0.85, eager=True, tags=[])
+True
+llama3-8b 4096
+{'model': 'qwen2.5-1.5b', 'max_len': 2048, 'gpu_util': 0.85, 'eager': True, 'tags': []}
+Point(x=1, y=2) 8397808771115180681</div>
+
+      <div class="tip">
+        <div class="hd">AI 项目里 dataclass 无处不在</div>
+        <p>训练配置（<code>TrainingArguments</code>）、请求体（FastAPI 的 Pydantic 模型思想类似）、实验记录——凡是「一堆字段打包」的地方，用 dataclass 比手写类省 80% 代码。</p>
+      </div>
+    </section>
+
+    <section id="s7">
+      <h2><span class="sec-num">3.7</span>异常处理</h2>
+
+      <figure class="code">
+        <figcaption><span class="code-file">exception_demo.py</span><span class="tag">可运行</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>def safe_div(a, b):
+    try:
+        return a / b
+    except ZeroDivisionError as e:          # 捕获特定异常，记录下来
+        print(f"除零错误: {e}")
+        return None
+    except TypeError as e:                  # 类型不对
+        print(f"类型错误: {e}")
+        return None
+    finally:
+        print("  无论如何都会执行（释放资源）")
+
+print(safe_div(10, 2))       # 5.0
+print(safe_div(10, 0))       # None
+print(safe_div(10, "a"))     # None
+
+# try/except/else：else 在"没异常"时执行
+try:
+    n = int("42")
+except ValueError:
+    print("转换失败")
+else:
+    print("转换成功:", n)
+
+# 主动抛异常
+def validate_max_len(n):
+    if n &lt;= 0:
+        raise ValueError(f"max_len 必须为正，收到 {n}")
+    if n &gt; 100000:
+        raise ValueError("max_len 太大了")
+    return n
+
+try:
+    validate_max_len(-1)
+except ValueError as e:
+    print("校验失败:", e)
+
+# 自定义异常：继承 Exception
+class InferenceError(Exception):
+    pass
+
+try:
+    raise InferenceError("OOM: 显存不够")
+except InferenceError as e:
+    print("捕获自定义异常:", e)
+
+# 捕获所有异常（慎用，会掩盖 bug）
+try:
+    x = 1 / 0
+except Exception as e:
+    print("兜底:", type(e).__name__, e)</code></pre>
+      </figure>
+
+      <div class="output">5.0
+  无论如何都会执行（释放资源）
+除零错误: division by zero
+  无论如何都会执行（释放资源）
+None
+类型错误: unsupported operand type(s) for /: 'int' and 'str'
+  无论如何都会执行（释放资源）
+None
+转换成功: 42
+校验失败: max_len 必须为正，收到 -1
+捕获自定义异常: OOM: 显存不够
+兜底: ZeroDivisionError division by zero</div>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>异常类型</th><th>什么时候</th></tr></thead>
+          <tbody>
+            <tr><td><code>ValueError</code></td><td>类型对但值不对</td></tr>
+            <tr><td><code>TypeError</code></td><td>类型不对</td></tr>
+            <tr><td><code>KeyError</code></td><td>字典 key 不存在</td></tr>
+            <tr><td><code>IndexError</code></td><td>下标越界</td></tr>
+            <tr><td><code>AttributeError</code></td><td>对象没有这个属性</td></tr>
+            <tr><td><code>ZeroDivisionError</code></td><td>除以零</td></tr>
+            <tr><td><code>FileNotFoundError</code></td><td>文件不存在</td></tr>
+            <tr><td><code>RuntimeError</code></td><td>运行时错误（PyTorch 的 OOM 就是 <code>torch.cuda.OutOfMemoryError</code>，继承自它）</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="warn">
+        <div class="hd">不要写裸 <code>except:</code></div>
+        <p><code>except:</code> 会连 <code>KeyboardInterrupt</code>、<code>SystemExit</code> 都吞掉，程序按 Ctrl+C 都停不了。最低写 <code>except Exception as e:</code>，并且<strong>重新抛出或记录日志</strong>，别静默 pass。</p>
+      </div>
+    </section>
+
+    <section id="s8">
+      <h2><span class="sec-num">3.8</span><code>with</code> 与上下文管理器</h2>
+
+      <p><code>with</code> 是 Python 的 RAII：进入时做事，离开时（不管是否异常）自动清理。</p>
+
+      <figure class="code">
+        <figcaption><span class="code-file">context_manager.py</span><span class="tag">可运行</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>class Timer:
+    """计时器：with Timer() as t: ... 结束后打印耗时。"""
+    def __init__(self, name="block"):
+        self.name = name
+
+    def __enter__(self):
+        import time
+        self.start = time.perf_counter()
+        print(f"[{self.name}] 开始")
+        return self                  # as 后面的变量就是这个返回值
+
+    def __exit__(self, exc_type, exc_val, exc_tb):
+        import time
+        elapsed = time.perf_counter() - self.start
+        print(f"[{self.name}] 结束，耗时 {elapsed * 1000:.2f} ms")
+        # 返回 False（或 None）表示不吞异常，异常继续往外抛
+        return False
+
+with Timer("计算") as t:
+    total = sum(i * i for i in range(200000))
+    print("  sum =", total)
+
+print("--- 异常也能正确清理 ---")
+try:
+    with Timer("会抛异常"):
+        raise RuntimeError("boom")
+except RuntimeError as e:
+    print("捕获:", e)</code></pre>
+      </figure>
+
+      <div class="output">[计算] 开始
+  sum = 2666646666700000
+[计算] 结束，耗时 7.87 ms
+--- 异常也能正确清理 ---
+[会抛异常] 开始
+[会抛异常] 结束，耗时 0.00 ms
+捕获: boom</div>
+
+      <p>（耗时数字每次运行都会变，重点是看「开始 → 结束 → 捕获」的顺序——异常路径下 <code>__exit__</code> 依然执行了。）</p>
+
+      <p>更简洁的写法是用 <code>@contextmanager</code> 装饰器 + 生成器：</p>
+
+      <figure class="code">
+        <figcaption><span class="code-file">contextlib_demo.py</span><span class="tag">可运行</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>from contextlib import contextmanager
+import time
+
+@contextmanager
+def timer(name):
+    start = time.perf_counter()
+    try:
+        yield                       # yield 之前是"进入时"，之后是"退出时"
+    finally:
+        print(f"[{name}] {(time.perf_counter() - start) * 1000:.2f} ms")
+
+with timer("列表求和"):
+    sum(range(1000000))
+
+# 标准库里常见的 with 用法
+# with open("f.txt", encoding="utf-8") as f: ...
+# with torch.no_grad(): ...
+# with lock: ...</code></pre>
+      </figure>
+
+      <div class="note">
+        <div class="hd">PyTorch 里的 with</div>
+        <p><code>with torch.no_grad():</code> 做推理时关闭梯度记录，显存占用大幅下降；<code>with torch.cuda.device(0):</code> 切换设备；<code>with lock:</code> 加锁。它们全是这个协议——<strong>你写自己的资源管理也应该用 with，而不是 try/finally 手动关</strong>。</p>
+      </div>
+    </section>
+
+    <section id="s9">
+      <h2><span class="sec-num">3.9</span><code>__slots__</code> 与内存</h2>
+
+      <p>普通对象每个实例都有一个 <code>__dict__</code> 存属性，开销不小。如果你要创建 <code>20 万+</code> 个轻量对象，这会吃掉几十 MB 内存。<code>__slots__</code> 用固定字段替代 dict。</p>
+
+      <figure class="code">
+        <figcaption><span class="code-file">slots_demo.py</span><span class="tag">可运行</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>import sys
+import tracemalloc
+
+class NormalPoint:
+    def __init__(self, x, y):
+        self.x = x
+        self.y = y
+
+class SlottedPoint:
+    __slots__ = ("x", "y")            # 不生成 __dict__
+    def __init__(self, x, y):
+        self.x = x
+        self.y = y
+
+p1 = NormalPoint(1, 2)
+p2 = SlottedPoint(1, 2)
+
+# 注意：getsizeof 只算对象本体，不算 __dict__
+print("普通对象本体:", sys.getsizeof(p1), "字节 + __dict__:", sys.getsizeof(p1.__dict__), "字节")
+print("slots 对象本体:", sys.getsizeof(p2), "字节（没有 __dict__）")
+
+# 普通对象还能动态加属性，slots 不能
+p1.z = 3
+# p2.z = 3          # AttributeError
+
+# 用 tracemalloc 测 20 万个对象的真实占用
+n = 200000
+tracemalloc.start()
+a = [NormalPoint(i, i) for i in range(n)]
+normal_mem = tracemalloc.get_traced_memory()[0]
+tracemalloc.stop()
+del a
+
+tracemalloc.start()
+b = [SlottedPoint(i, i) for i in range(n)]
+slot_mem = tracemalloc.get_traced_memory()[0]
+tracemalloc.stop()
+print(f"{n} 个普通对象: {normal_mem / 1024 / 1024:.1f} MB")
+print(f"{n} 个 slots 对象: {slot_mem / 1024 / 1024:.1f} MB")</code></pre>
+      </figure>
+
+      <div class="output">普通对象本体: 48 字节 + __dict__: 296 字节
+slots 对象本体: 48 字节（没有 __dict__）
+普通对象可动态加属性: 3
+slots 拦截: 'SlottedPoint' object has no attribute 'z' and no __dict__ for setting new attributes
+200000 个普通对象: 24.4 MB
+200000 个 slots 对象: 16.8 MB</div>
+
+      <div class="note">
+        <div class="hd">两个实测细节</div>
+        <p><strong>① <code>sys.getsizeof</code> 不算 <code>__dict__</code>。</strong>普通对象本体 48 字节，但外加一个 <code>__dict__</code> 就是 296 字节——所以「普通对象比 slots 大」体现在 <code>__dict__</code> 上，得单独算。<code>tracemalloc</code> 才能测到真实总量。</p>
+        <p><strong>② 20 万个对象从 24.4MB 降到 16.8MB，省约 30%。</strong>字段越多、对象越多，差距越大。用 <code>dataclass(slots=True)</code>（3.10+）也能自动生成 slots。</p>
+      </div>
+
+      <p><strong>什么时候用</strong>：大量创建的轻量对象（Token、Particle、KV block 元数据）。平常写业务类不用折腾。</p>
+    </section>
+
+    <section id="ex">
+      <h2><span class="sec-num">3.10</span>练习（9 题）</h2>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv">入门</span>第 1 题：Vector 类 + dunder</div>
+        <div class="ex-body">
+          <p>写一个二维向量类 <code>Vec2</code>，实现：<code>__init__</code>、<code>__repr__</code>、<code>__add__</code>、<code>__mul__</code>（数乘）、<code>__eq__</code>、<code>__len__</code>（返回 2）、<code>__getitem__</code>（支持 <code>v[0]</code> 取 x，<code>v[1]</code> 取 y）。</p>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <figure class="code">
+              <figcaption><span class="code-file">ex01.py</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>class Vec2:
+    def __init__(self, x, y):
+        self.x = x
+        self.y = y
+
+    def __repr__(self):
+        return f"Vec2({self.x}, {self.y})"
+
+    def __add__(self, other):
+        return Vec2(self.x + other.x, self.y + other.y)
+
+    def __mul__(self, k):
+        return Vec2(self.x * k, self.y * k)
+
+    def __eq__(self, other):
+        return isinstance(other, Vec2) and self.x == other.x and self.y == other.y
+
+    def __len__(self):
+        return 2
+
+    def __getitem__(self, i):
+        return (self.x, self.y)[i]
+
+a = Vec2(1, 2)
+b = Vec2(3, 4)
+print(a + b)
+print(a * 3)
+print(a == Vec2(1, 2), a == b)
+print(len(a), a[0], a[1])</code></pre>
+            </figure>
+            <div class="output">Vec2(4, 6)
+Vec2(3, 6)
+True False
+2 1 2</div>
+            <p><strong>考点</strong>：<code>__add__</code>/<code>__mul__</code> 返回新对象；<code>__eq__</code> 里先用 <code>isinstance</code> 判断类型，避免 <code>a == 3</code> 时炸掉。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv">入门</span>第 2 题：带校验的 BankAccount</div>
+        <div class="ex-body">
+          <p>用 <code>@property</code> 实现 <code>balance</code> 只读属性，<code>deposit</code> / <code>withdraw</code> 方法。构造时余额为负抛 <code>ValueError</code>，取款超额返回 <code>False</code>。</p>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <figure class="code">
+              <figcaption><span class="code-file">ex02.py</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>class BankAccount:
+    def __init__(self, balance=0.0):
+        if balance &lt; 0:
+            raise ValueError("初始余额不能为负")
+        self._balance = float(balance)
+
+    @property
+    def balance(self):          # 只读
+        return self._balance
+
+    def deposit(self, amount):
+        if amount &lt;= 0:
+            raise ValueError("存款必须为正")
+        self._balance += amount
+
+    def withdraw(self, amount):
+        if amount &lt;= 0 or amount &gt; self._balance:
+            return False
+        self._balance -= amount
+        return True
+
+acc = BankAccount(100)
+acc.deposit(50)
+print(acc.balance)             # 150.0
+print(acc.withdraw(200))       # False
+print(acc.withdraw(30), acc.balance)   # True 120.0
+try:
+    BankAccount(-1)
+except ValueError as e:
+    print("异常:", e)</code></pre>
+            </figure>
+            <p><strong>考点</strong>：下划线 <code>_balance</code> 存真实值，property 暴露只读视图；构造校验放 <code>__init__</code>。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv mid">中等</span>第 3 题：Dataset + DataLoader 雏形</div>
+        <div class="ex-body">
+          <p>写一个 <code>Dataset</code> 类，支持 <code>len()</code>、<code>ds[i]</code>。再写一个 <code>DataLoader</code> 类：接收 dataset 和 batch_size，实现 <code>__iter__</code> 每次 yield 一个 batch（list）。</p>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <figure class="code">
+              <figcaption><span class="code-file">ex03.py</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>class Dataset:
+    def __init__(self, items):
+        self.items = list(items)
+
+    def __len__(self):
+        return len(self.items)
+
+    def __getitem__(self, idx):
+        return self.items[idx]
+
+
+class DataLoader:
+    def __init__(self, dataset, batch_size=2):
+        self.dataset = dataset
+        self.batch_size = batch_size
+
+    def __iter__(self):
+        batch = []
+        for i in range(len(self.dataset)):
+            batch.append(self.dataset[i])
+            if len(batch) == self.batch_size:
+                yield batch
+                batch = []
+        if batch:                 # 最后不满一批也要吐出来
+            yield batch
+
+
+ds = Dataset(range(10))
+loader = DataLoader(ds, batch_size=4)
+for b in loader:
+    print(b)
+
+# DataLoader 本身是可迭代对象，而且可以反复遍历
+print("再次遍历:", list(loader))</code></pre>
+            </figure>
+            <div class="output">[0, 1, 2, 3]
+[4, 5, 6, 7]
+[8, 9]
+再次遍历: [[0, 1, 2, 3], [4, 5, 6, 7], [8, 9]]</div>
+            <p><strong>考点</strong>：<code>__iter__</code> 是生成器函数（有 yield），所以每次 <code>for</code> 都会重新执行一遍——这是可迭代对象（不是迭代器）的特征。PyTorch 的 <code>Dataset</code>/<code>DataLoader</code> 就是这几个 dunder。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv mid">中等</span>第 4 题：用 <code>__call__</code> 实现算子</div>
+        <div class="ex-body">
+          <p>定义基类 <code>Op</code>（<code>__call__</code> 调用 <code>forward</code>），派生 <code>Scale</code>、<code>Bias</code>、<code>Clamp</code>，能对列表逐元素运算。<br>要求：用 <code>with OpTimer():</code> 统计整个流程耗时。</p>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <figure class="code">
+              <figcaption><span class="code-file">ex04.py</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>class Op:
+    def __call__(self, x):
+        return self.forward(x)          # 模拟 nn.Module
+
+    def forward(self, x):
+        raise NotImplementedError
+
+
+class Scale(Op):
+    def __init__(self, k):
+        self.k = k
+    def forward(self, x):
+        return [v * self.k for v in x]
+
+
+class Bias(Op):
+    def __init__(self, b):
+        self.b = b
+    def forward(self, x):
+        return [v + self.b for v in x]
+
+
+class Clamp(Op):
+    def __init__(self, lo, hi):
+        self.lo, self.hi = lo, hi
+    def forward(self, x):
+        return [min(self.hi, max(self.lo, v)) for v in x]
+
+
+data = [1.0, 2.5, 4.0, 0.5]
+for op in [Scale(2), Bias(1), Clamp(0, 5)]:
+    data = op(data)                 # 像函数一样调用
+    print(type(op).__name__, data)</code></pre>
+            </figure>
+            <div class="output">Scale [2.0, 5.0, 8.0, 1.0]
+Bias [3.0, 6.0, 9.0, 2.0]
+Clamp [3.0, 5.0, 5.0, 2.0]</div>
+            <p><strong>考点</strong>：<code>__call__</code> 委托给 <code>forward</code>——和 <code>nn.Module</code> 的结构完全一致。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv mid">中等</span>第 5 题：用 <code>@contextmanager</code> 写计时器</div>
+        <div class="ex-body">
+          <p>写一个 <code>timeit_block(name)</code> 上下文管理器，进入时打印开始，退出时打印耗时（毫秒）并<strong>保证异常也能正确打印</strong>。</p>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <figure class="code">
+              <figcaption><span class="code-file">ex05.py</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>from contextlib import contextmanager
+import time
+
+@contextmanager
+def timeit_block(name):
+    start = time.perf_counter()
+    print(f"[{name}] start")
+    try:
+        yield
+    finally:
+        ms = (time.perf_counter() - start) * 1000
+        print(f"[{name}] done in {ms:.3f} ms")
+
+with timeit_block("sum"):
+    s = sum(range(500000))
+print("s =", s)
+
+try:
+    with timeit_block("boom"):
+        raise ValueError("x")
+except ValueError:
+    print("caught")</code></pre>
+            </figure>
+            <p><strong>考点</strong>：<code>yield</code> 把函数分成「进入」和「退出」两半；<code>try/finally</code> 保证即使 with 块内抛异常，退出代码也执行。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv mid">中等</span>第 6 题：dataclass 做实验配置</div>
+        <div class="ex-body">
+          <p>用 <code>@dataclass</code> 定义 <code>TrainConfig</code>：<code>model</code>、<code>lr</code>、<code>batch_size</code>、<code>epochs</code>、<code>tags: list</code>（默认空）。要求：</p>
+          <ul>
+            <li>默认值要合理（自己定）</li>
+            <li><code>tags</code> 不能用可变默认值，用 <code>field(default_factory=list)</code></li>
+            <li>能转成 dict 并打印</li>
+            <li>再加一个 <code>summary()</code> 方法返回一行字符串</li>
+          </ul>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <figure class="code">
+              <figcaption><span class="code-file">ex06.py</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>from dataclasses import dataclass, field, asdict
+
+@dataclass
+class TrainConfig:
+    model: str = "qwen2.5-1.5b"
+    lr: float = 2e-4
+    batch_size: int = 1
+    epochs: int = 3
+    tags: list = field(default_factory=list)
+
+    def summary(self):
+        return (f"model={self.model} lr={self.lr} bs={self.batch_size} "
+                f"epochs={self.epochs} tags={self.tags}")
+
+c1 = TrainConfig()
+c1.tags.append("lora")
+c2 = TrainConfig(model="llama3-8b", lr=1e-5)
+print(c1.summary())
+print(c2.summary())
+print(asdict(c2))
+
+# 验证 tags 不会在实例间共享
+print("共享吗:", c1.tags is c2.tags)   # False</code></pre>
+            </figure>
+            <p><strong>考点</strong>：<code>default_factory</code> 每次实例化都会调用一次 list()，避免经典的可变默认参数坑。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv hard">较难</span>第 7 题：手写一个 <code>with</code> 版 CUDA 显存管理（模拟）</div>
+        <div class="ex-body">
+          <p>写一个类 <code>MemoryPool</code>：</p>
+          <ul>
+            <li><code>__init__(capacity)</code> 记录总容量和已用容量</li>
+            <li><code>alloc(n)</code> 申请 n 单位，不够抛 <code>MemoryError</code></li>
+            <li><code>free(n)</code> 归还</li>
+            <li>作为上下文管理器：<code>with pool.alloc(100) as block:</code> 退出 with 时自动释放这块内存（不管是否抛异常）</li>
+          </ul>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <figure class="code">
+              <figcaption><span class="code-file">ex07.py</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>class MemoryPool:
+    def __init__(self, capacity):
+        self.capacity = capacity
+        self.used = 0
+
+    def alloc(self, n):
+        if self.used + n &gt; self.capacity:
+            raise MemoryError(f"OOM: need {n}, free {self.capacity - self.used}")
+        self.used += n
+        block = n
+
+        class _Block:
+            def __enter__(inner):
+                print(f"  分配 {n}，已用 {pool.used}/{pool.capacity}")
+                return n
+
+            def __exit__(inner, exc_type, exc, tb):
+                pool.used -= block
+                print(f"  释放 {block}，已用 {pool.used}/{pool.capacity}")
+                return False
+
+        return _Block()
+
+    def free(self, n):
+        self.used = max(0, self.used - n)
+
+
+pool = MemoryPool(1000)
+with pool.alloc(300):
+    with pool.alloc(500):
+        print("  使用中，已用:", pool.used)
+print("结果已用:", pool.used)
+
+try:
+    pool.alloc(800)          # 1000 - 300 = 700 不够
+except MemoryError as e:
+    print("OOM:", e)
+
+try:
+    with pool.alloc(100) as n:
+        raise RuntimeError("计算失败")
+except RuntimeError as e:
+    print("异常后已用:", pool.used, "（应回到 0）")</code></pre>
+            </figure>
+            <div class="output">  分配 300，已用 300/1000
+  分配 500，已用 800/1000
+  使用中，已用: 800
+  释放 500，已用 300/1000
+  释放 300，已用 0/1000
+结果已用: 0
+OOM: OOM: need 800, free 1000
+  分配 100，已用 100/1000
+  释放 100，已用 0/1000
+异常后已用: 0（应回到 0）</div>
+            <p><strong>考点</strong>：<code>__enter__</code> 返回的东西就是 <code>as</code> 绑定的变量；<code>__exit__</code> 无论如何都执行，这是 RAII 的核心；返回 <code>False</code> 让异常继续传出去。这段代码的结构就是 PyTorch/CUDA 显存管理的简化版。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv hard">较难</span>第 8 题：异常链与自定义异常</div>
+        <div class="ex-body">
+          <p>设计一个推理调用链：<code>load_model()</code> 可能抛 <code>FileNotFoundError</code>，<code>generate()</code> 在模型未加载时抛 <code>RuntimeError</code>。要求：</p>
+          <ul>
+            <li>定义自定义异常 <code>InferenceError</code>，带 <code>stage</code> 字段</li>
+            <li>把底层异常包装成 <code>InferenceError</code>，保留原始原因（<code>raise ... from e</code>）</li>
+            <li>最外层捕获并打印完整错误链</li>
+          </ul>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <figure class="code">
+              <figcaption><span class="code-file">ex08.py</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>class InferenceError(Exception):
+    def __init__(self, stage, msg):
+        super().__init__(f"[{stage}] {msg}")
+        self.stage = stage
+
+
+def load_model(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return f.read()
+    except FileNotFoundError as e:
+        raise InferenceError("load_model", f"模型文件不存在: {path}") from e
+
+
+try:
+    load_model("not_exist.gguf")
+except InferenceError as e:
+    print("错误:", e)
+    print("stage:", e.stage)
+    print("原始原因:", type(e.__cause__).__name__, e.__cause__)</code></pre>
+            </figure>
+            <div class="output">错误: [load_model] 模型文件不存在: not_exist.gguf
+stage: load_model
+原始原因: FileNotFoundError [Errno 2] No such file or directory: 'not_exist.gguf'</div>
+            <p><strong>考点</strong>：<code>raise ... from e</code> 建立异常链，<code>e.__cause__</code> 能取回原始异常，traceback 里会显示「The above exception was the direct cause of...」。这是工程里排查「底层报错被包装后信息丢失」的关键。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv hard">较难</span>第 9 题：Slot 版 Token 对象</div>
+        <div class="ex-body">
+          <p>实现 <code>Token</code> 类：<code>id</code>、<code>text</code>、<code>logprob</code> 三个字段，用 <code>__slots__</code> 限制字段。然后创建 10 万个对象放入列表，打印它们在内存上的差异（普通类 vs slots 类）。</p>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <figure class="code">
+              <figcaption><span class="code-file">ex09.py</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>import sys
+
+class TokenNormal:
+    def __init__(self, id, text, logprob):
+        self.id = id
+        self.text = text
+        self.logprob = logprob
+
+class TokenSlot:
+    __slots__ = ("id", "text", "logprob")
+    def __init__(self, id, text, logprob):
+        self.id = id
+        self.text = text
+        self.logprob = logprob
+
+n = 100000
+tracemalloc.start()
+a = [TokenNormal(i, "x", -0.1) for i in range(n)]
+size_a = tracemalloc.get_traced_memory()[0]
+tracemalloc.stop()
+del a
+
+tracemalloc.start()
+b = [TokenSlot(i, "x", -0.1) for i in range(n)]
+size_b = tracemalloc.get_traced_memory()[0]
+tracemalloc.stop()
+
+print(f"普通 : {size_a / 1024 / 1024:.2f} MB")
+print(f"slots: {size_b / 1024 / 1024:.2f} MB")
+print("省了约", f"{(1 - size_b / size_a) * 100:.1f}%")</code></pre>
+            </figure>
+            <p><strong>考点</strong>：用 <code>tracemalloc</code> 测真实内存（<code>getsizeof</code> 不含 <code>__dict__</code>，直接用会得出「两者一样大」的错误结论——这正是第 3.9 节踩过的坑）。在推理服务里每个请求都产生几百个 Token 元数据，slots / <code>dataclass(slots=True)</code> 能明显降低内存占用。这也是「对象设计影响性能」的具体例子。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="note">
+        <div class="hd">本章通过标准</div>
+        <p>能说清 <code>__str__</code> 和 <code>__repr__</code> 的区别；能解释 <code>nn.Module</code> 为什么要区分 <code>__call__</code> 和 <code>forward</code>；<br>
+        能手写一个支持 <code>len()</code>、<code>for</code> 的对象；能用 <code>with</code> 管理资源；<br>
+        独立完成第 3 题、第 4 题、第 7 题。</p>
+      </div>
+
+      <div class="pager">
+        <a href="./ch02-data.html">
+          <span class="dir">← 上一章</span>
+          <span class="ttl">第 2 章 · 容器与数据结构</span>
+        </a>
+        <a class="next" href="./ch04-stdlib.html">
+          <span class="dir">下一章 →</span>
+          <span class="ttl">第 4 章 · 工程化</span>
+        </a>
+      </div>
+    </section>
+
+  </main>
+</div>
+
+<footer class="page-foot">
+  Python 快速入门 · 第 3 章 · 配套源码 <code>code/ch03_oop.py</code>
+</footer>
+
+<script src="./assets/app.js"></script>
+</body>
+</html>

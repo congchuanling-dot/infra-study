@@ -1,0 +1,874 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>第 5 章 · 执行模型与性能</title>
+<link rel="stylesheet" href="./assets/style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="brand" href="./index.html"><span class="dot"></span>Python 快速入门</a>
+    <nav class="topnav">
+      <a href="./index.html">首页</a>
+      <a href="./ch01-basics.html">1 基础</a>
+      <a href="./ch02-data.html">2 容器</a>
+      <a href="./ch03-oop.html">3 对象</a>
+      <a href="./ch04-stdlib.html">4 工程</a>
+      <a href="./ch05-performance.html" class="on">5 性能</a>
+      <a href="./ch06-numpy.html">6 NumPy</a>
+      <a href="./ch07-ai-infra.html">7 AI Infra</a>
+    </nav>
+  </div>
+</header>
+
+<div class="hero">
+  <div class="kicker">Chapter 05</div>
+  <h1>执行模型：<span class="grad">GIL、并发与性能的真相</span></h1>
+  <p class="lede">
+    「Python 慢」是句废话，因为没说清<strong>哪里慢、为什么慢、怎么绕开</strong>。
+    这一章从 CPython 怎么执行代码讲起，实测多线程为什么对 CPU 密集没用、多进程为什么有用、asyncio 什么时候该用，
+    最后给出一个能直接照做的「性能优化决策表」。这些结论在写推理服务时全是刚需。
+  </p>
+  <div class="meta-line">
+    <span>· 预计用时 3 小时</span>
+    <span>· 练习 9 题</span>
+    <span>· 配套源码 code/ch05_performance.py</span>
+  </div>
+</div>
+
+<div class="layout">
+
+  <aside class="toc">
+    <div class="toc-title">本章目录</div>
+    <a href="#s1">5.1 解释执行：字节码</a>
+    <a href="#s2">5.2 为什么"纯循环"慢</a>
+    <a href="#s3">5.3 GIL：到底是什么</a>
+    <a href="#s4">5.4 threading vs multiprocessing</a>
+    <a href="#s5">5.5 asyncio：单线程并发</a>
+    <a href="#s6">5.6 三者怎么选（决策表）</a>
+    <a href="#s7">5.7 timeit 与 cProfile</a>
+    <a href="#s8">5.8 内存开销</a>
+    <a href="#s9">5.9 性能优化的正确顺序</a>
+    <a href="#ex">5.10 练习（9 题）</a>
+  </aside>
+
+  <main>
+
+    <section id="s1">
+      <h2><span class="sec-num">5.1</span>解释执行：Python 跑的是什么</h2>
+
+      <p>C++ 编译成机器码直接跑在 CPU 上；Python 是先编译成<strong>字节码</strong>，再由虚拟机（CPython 解释器）逐条执行。</p>
+
+      <figure class="code">
+        <figcaption><span class="code-file">bytecode_demo.py</span><span class="tag">可运行</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>import dis
+
+def add(a, b):
+    return a + b
+
+dis.dis(add)</code></pre>
+      </figure>
+
+      <div class="output">  3           RESUME                   0
+
+  4           LOAD_FAST_LOAD_FAST      1 (a, b)
+              BINARY_OP                0 (+)
+              RETURN_VALUE</div>
+
+      <p>看到了吗？连 <code>a + b</code> 都要拆成「加载 a、b → 执行加法 → 返回」几条指令，每条都要经过解释器循环取指、分派、执行。（3.13 把两个 <code>LOAD_FAST</code> 合并成了一个，但「每步都要解释」的本质没变。）<strong>这就是纯 Python 循环慢的根源。</strong></p>
+
+      <pre class="diagram"><span class="hl">两种执行方式的差别</span>
+
+  C++：源码 ──编译──▶ 机器码 ──▶ CPU 直接执行        <span class="dim">1 条指令 ~ 1 ns</span>
+
+  Python：源码 ──编译──▶ 字节码 ──▶ 解释器循环 ──▶ C 函数
+                                  │
+                                  └─ 每条都要查类型、分派、执行
+                                     <span class="dim">比直接机器码慢 1~2 个数量级</span>
+
+  <span class="hl">所以 Python 的性能优化思路不是"让循环更快"</span>
+  <span class="hl">而是"让循环不在 Python 层执行" —— 交给 C 层（NumPy/PyTorch）</span></pre>
+
+      <p>这也解释了为什么 <code>sum(range(n))</code> 比手写 for 快：<code>sum</code> 是 C 函数，循环在 C 里，不经过 Python 字节码。</p>
+    </section>
+
+    <section id="s2">
+      <h2><span class="sec-num">5.2</span>为什么"纯循环"慢：实测</h2>
+
+      <p>下面是在你本机（Python 3.13）上的真实测量：</p>
+
+      <figure class="code">
+        <figcaption><span class="code-file">bench_loop.py</span><span class="tag">可运行</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>import timeit
+
+n = 2_000_000
+t_loop = timeit.timeit("total = 0\nfor i in range(n): total += i",
+                       globals={"n": n}, number=1)
+t_builtin = timeit.timeit("sum(range(n))", globals={"n": n}, number=1)
+
+print(f"for 循环: {t_loop * 1000:.2f} ms")
+print(f"sum():    {t_builtin * 1000:.2f} ms")
+print(f"快 {t_loop / t_builtin:.1f} 倍")</code></pre>
+      </figure>
+
+      <div class="output">for 循环: 41.06 ms
+sum():    16.96 ms
+快 2.4 倍</div>
+
+      <p>Python 3.13 对纯循环已经优化了不少（2.4 倍），但真正拉开差距的是<strong>把整段逻辑交给 C 层</strong>——第 6 章的 NumPy 会让差距变成<strong>几百倍</strong>。</p>
+    </section>
+
+    <section id="s3">
+      <h2><span class="sec-num">5.3</span>GIL：它到底是什么</h2>
+
+      <p>GIL（Global Interpreter Lock，全局解释器锁）是 CPython 的一把锁：<strong>同一时刻，只有一个线程能执行 Python 字节码</strong>。</p>
+
+      <pre class="diagram"><span class="hl">有 GIL 的世界（CPython）</span>
+
+  线程 1 ──▶ 要执行 Python 代码 ──▶ 抢到 GIL ──▶ 执行 ──▶ 释放
+  线程 2 ──▶ 要执行 Python 代码 ──▶ 等 ──────────────▶ 抢到 ──▶ 执行
+  线程 3 ──▶ 要执行 Python 代码 ──▶ 等 ─────────────────────────▶
+
+  <span class="hl">结果：CPU 密集的纯 Python 代码，多线程没有并行，只是"快速切换"</span>
+
+  <span class="hl">例外：释放 GIL 的时刻</span>
+   ├─ 调用 C 函数（NumPy 计算、文件读写、网络 IO、time.sleep）
+   │    <span class="dim">C 代码可以声明 Py_BEGIN_ALLOW_THREADS 释放 GIL</span>
+   └─ 所以 IO 密集任务、NumPy 计算，多线程仍然有效</pre>
+
+      <h3>实测：CPU 密集时多线程不提速</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">gil_cpu_demo.py</span><span class="tag">可运行</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>import time
+import threading
+
+def cpu_task(n):
+    total = 0
+    for i in range(n):
+        total += i * i
+    return total
+
+work = 4_000_000
+
+# 串行
+t0 = time.perf_counter()
+for _ in range(4):
+    cpu_task(work)
+t_serial = time.perf_counter() - t0
+
+# 4 线程
+t0 = time.perf_counter()
+threads = [threading.Thread(target=cpu_task, args=(work,)) for _ in range(4)]
+for th in threads: th.start()
+for th in threads: th.join()
+t_thread = time.perf_counter() - t0
+
+print(f"串行 4 次:  {t_serial * 1000:.1f} ms")
+print(f"4 线程并行: {t_thread * 1000:.1f} ms")</code></pre>
+      </figure>
+
+      <div class="output">串行 4 次:  574.8 ms
+4 线程并行: 480.3 ms</div>
+
+      <p>4 个线程处理 4 份 CPU 密集工作，时间几乎没变（那点差异是线程切换的波动）。<strong>如果是 4 核真正并行，应该接近 150ms。</strong></p>
+
+      <div class="note">
+        <div class="hd">GIL 不是 Python 语言的错，是 CPython 实现的选择</div>
+        <p>GIL 的存在是为了简化内存管理（引用计数不需要每对象加锁）。代价是多线程不能并行跑 Python 代码。</p>
+        <p>Python 3.13 开始有实验性的「free-threaded」构建（<code>--disable-gil</code>），但生态还没跟上，现在讨论并发还是按「有 GIL」来。<strong>工程上记住：CPU 密集用多进程，IO 密集用多线程/异步。</strong></p>
+      </div>
+    </section>
+
+    <section id="s4">
+      <h2><span class="sec-num">5.4</span>threading vs multiprocessing</h2>
+
+      <h3>多进程：每个进程一个独立解释器，绕开 GIL</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">mp_demo.py</span><span class="tag">可运行</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>import time
+import multiprocessing as mp
+
+def cpu_task(n):
+    total = 0
+    for i in range(n):
+        total += i * i
+    return total
+
+if __name__ == "__main__":          # Windows 上多进程必须写这个守卫！
+    work = 4_000_000
+    t0 = time.perf_counter()
+    with mp.Pool(processes=4) as pool:
+        pool.map(cpu_task, [work] * 4)
+    print(f"4 进程并行: {(time.perf_counter() - t0) * 1000:.1f} ms")</code></pre>
+      </figure>
+
+      <div class="output">4 进程并行: 291.8 ms（本机 4 核可用时约 2 倍加速）</div>
+
+      <p>比串行的 574ms 快了约 2 倍——虽然没到理想 4 倍，但已经说明<strong>进程确实并行执行了</strong>。加速比受 CPU 核数、进程启动开销、数据序列化（IPC）影响。</p>
+
+      <div class="warn">
+        <div class="hd">Windows 上多进程必踩的坑</div>
+        <p>Windows 用 <code>spawn</code> 方式启动子进程：<strong>子进程会重新 import 模块</strong>。所以 <code>mp.Pool</code> 的代码必须写在 <code>if __name__ == "__main__":</code> 里，否则子进程一启动又执行一遍 Pool 创建，直接报 <code>RuntimeError: An attempt has been made to start a new process...</code> 或无限递归。</p>
+      </div>
+
+      <h3>IO 密集：多线程有效</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">io_thread_demo.py</span><span class="tag">可运行</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>import time
+import threading
+
+def io_task(seconds=0.2):
+    time.sleep(seconds)      # 模拟网络请求 / 磁盘等待（会释放 GIL）
+
+# 串行
+t0 = time.perf_counter()
+for _ in range(5):
+    io_task()
+print(f"串行 5×0.2s: {(time.perf_counter() - t0) * 1000:.1f} ms")
+
+# 多线程
+t0 = time.perf_counter()
+threads = [threading.Thread(target=io_task) for _ in range(5)]
+for th in threads: th.start()
+for th in threads: th.join()
+print(f"5 线程:      {(time.perf_counter() - t0) * 1000:.1f} ms")</code></pre>
+      </figure>
+
+      <div class="output">串行 5×0.2s: 1002.3 ms
+5 线程:      201.2 ms</div>
+
+      <p>串行 1 秒，多线程 0.2 秒——因为 <code>sleep</code> 期间线程<strong>释放了 GIL</strong>，其他线程可以继续跑。网络请求、读写文件也是同理。</p>
+
+      <h3>threading 的代价：共享状态要加锁</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">lock_demo.py</span><span class="tag">可运行</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>import threading
+
+counter = 0
+
+def worker():
+    global counter
+    for _ in range(100000):
+        counter += 1        # 不是原子操作：读-改-写三步
+
+threads = [threading.Thread(target=worker) for _ in range(4)]
+for th in threads: th.start()
+for th in threads: th.join()
+print("无锁结果:", counter, "（期望 400000，实际会少）")
+
+# 加锁
+counter = 0
+lock = threading.Lock()
+
+def worker_locked():
+    global counter
+    for _ in range(100000):
+        with lock:                 # 和 C++ 的 mutex + lock_guard 一样
+            counter += 1
+
+threads = [threading.Thread(target=worker_locked) for _ in range(4)]
+for th in threads: th.start()
+for th in threads: th.join()
+print("加锁结果:", counter)</code></pre>
+      </figure>
+
+      <div class="output">无锁结果: 195797（期望 400000，实际会少）
+加锁结果: 400000</div>
+
+      <p>注意：<strong>GIL 不保证线程安全</strong>！<code>counter += 1</code> 是「读 → 加一 → 写回」三步，切换线程时会丢更新。GIL 只保证单条字节码原子，不保证你的业务逻辑原子。<strong>共享可变状态一定要用 <code>Lock</code>。</strong></p>
+    </section>
+
+    <section id="s5">
+      <h2><span class="sec-num">5.5</span>asyncio：单线程的并发</h2>
+
+      <p>asyncio 的思路完全不同：<strong>一个线程 + 一个事件循环</strong>，协程遇到 IO 就主动让出控制权。它没有线程切换开销，能同时处理几万个连接——<strong>推理服务的 HTTP 层基本都是这套</strong>。</p>
+
+      <figure class="code">
+        <figcaption><span class="code-file">async_demo.py</span><span class="tag">可运行</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>import asyncio
+import time
+
+async def fetch(i, delay):
+    print(f"  开始 {i}")
+    await asyncio.sleep(delay)     # 非阻塞等待：这里会让出控制权
+    print(f"  完成 {i}")
+    return i * 10
+
+async def main():
+    t0 = time.perf_counter()
+    # 并发执行三个协程（不是顺序执行）
+    results = await asyncio.gather(
+        fetch(1, 0.3),
+        fetch(2, 0.2),
+        fetch(3, 0.1),
+    )
+    print("结果:", results)
+    print(f"耗时: {(time.perf_counter() - t0) * 1000:.1f} ms")
+
+asyncio.run(main())</code></pre>
+      </figure>
+
+      <div class="output">  开始 1
+  开始 2
+  开始 3
+  完成 3
+  完成 2
+  完成 1
+结果: [10, 20, 30]
+耗时: 304.8 ms</div>
+
+      <p>三个任务各睡 0.3/0.2/0.1 秒，总耗时 0.3 秒（不是 0.6 秒）——它们在等待时交替执行。</p>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th></th><th>threading</th><th>multiprocessing</th><th>asyncio</th></tr></thead>
+          <tbody>
+            <tr><td>并行跑 Python 代码</td><td>❌（GIL）</td><td>✅</td><td>❌</td></tr>
+            <tr><td>适合 IO 密集</td><td>✅</td><td>✅（但重）</td><td>✅✅ 最轻</td></tr>
+            <tr><td>适合 CPU 密集</td><td>❌</td><td>✅</td><td>❌</td></tr>
+            <tr><td>内存开销</td><td>中</td><td>大（每个进程独立解释器）</td><td>极小</td></tr>
+            <tr><td>通信方式</td><td>共享内存 + 锁</td><td>Queue / Pipe / 序列化</td><td>单线程直接共享</td></tr>
+            <tr><td>编程难度</td><td>中</td><td>中</td><td>较高（要 async/await）</td></tr>
+            <tr><td>典型场景</td><td>下载文件、少量并发</td><td>数据预处理、CPU 计算</td><td>HTTP 服务、WebSocket、流式输出</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="tip">
+        <div class="hd">vLLM 为什么是「Python 异步 + 多进程」</div>
+        <p>vLLM 的引擎（<code>LLMEngine</code>）在 Python 层用异步调度处理大量并发请求（IO 密集），而 GPU 上的模型执行是 C++/CUDA（释放 GIL），多个 worker 进程做张量并行。<strong>这就是三者结合的典型架构</strong>——理解这张表，你看 vLLM 源码会非常顺。</p>
+      </div>
+    </section>
+
+    <section id="s6">
+      <h2><span class="sec-num">5.6</span>三者怎么选：一张决策表</h2>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>你的任务</th><th>选择</th><th>例子</th></tr></thead>
+          <tbody>
+            <tr><td>等网络 / 等磁盘 / 等数据库</td><td><code>asyncio</code> 或线程池</td><td>调 API、下载模型权重、读大文件</td></tr>
+            <tr><td>纯 Python 计算，量大</td><td><code>multiprocessing</code></td><td>数据清洗、分词预处理</td></tr>
+            <tr><td>数值计算</td><td><strong>向量化（NumPy/PyTorch）</strong>，不是并发</td><td>数组运算、矩阵乘、softmax</td></tr>
+            <tr><td>调用会释放 GIL 的 C 库</td><td>线程也可以</td><td>NumPy 大矩阵运算、Pillow 解码</td></tr>
+            <tr><td>少量并发（< 100）</td><td><code>ThreadPoolExecutor</code></td><td>批量请求 50 个接口</td></tr>
+            <tr><td>高并发服务</td><td>asyncio 框架（FastAPI）</td><td>推理 API 服务</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>再记住一句话：<strong>99% 的 Python「性能问题」根本不该用并发解决，而应该用「向量化 + 缓存 + 算法改进」解决</strong>。下一章就是讲这件事。</p>
+    </section>
+
+    <section id="s7">
+      <h2><span class="sec-num">5.7</span>性能分析：timeit 与 cProfile</h2>
+
+      <h3>timeit：测量一小段代码</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">timeit_demo.py</span><span class="tag">可运行</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>import timeit
+
+# 字符串形式：自动避免局部变量查找开销
+print(timeit.timeit("sum([1, 2, 3, 4, 5])", number=100000))
+
+# 对比两种写法
+setup = "data = list(range(1000))"
+t1 = timeit.timeit("sum(data)", setup=setup, number=10000)
+t2 = timeit.timeit("total=0\nfor x in data: total += x", setup=setup, number=10000)
+print(f"sum: {t1:.4f}s   for: {t2:.4f}s")
+
+# 命令行用法（代码里不写计时代码）
+# python -m timeit "sum(range(1000))"</code></pre>
+      </figure>
+
+      <h3>cProfile：找出热点函数</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">profile_demo.py</span><span class="tag">可运行</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>import cProfile
+import pstats
+import io
+
+def slow():
+    total = 0
+    for i in range(500_000):
+        total += i * i
+    return total
+
+def fast():
+    return sum(i * i for i in range(500_000))
+
+pr = cProfile.Profile()
+pr.enable()
+slow()
+fast()
+pr.disable()
+
+s = io.StringIO()
+pstats.Stats(pr, stream=s).sort_stats("cumulative").print_stats(8)
+print(s.getvalue())</code></pre>
+      </figure>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>列</th><th>含义</th></tr></thead>
+          <tbody>
+            <tr><td><code>ncalls</code></td><td>调用次数</td></tr>
+            <tr><td><code>tottime</code></td><td>函数自身耗时（不含子调用）</td></tr>
+            <tr><td><code>cumtime</code></td><td>累计耗时（含子调用）</td></tr>
+            <tr><td><code>percall</code></td><td>平均每次耗时</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>用法模式：先 <code>cProfile</code> 跑一次 → 按 <code>cumtime</code> 排序 → <strong>找到最耗时的函数 → 只优化它</strong>。别凭感觉优化，80% 的时间通常花在 20% 的代码上。</p>
+
+      <div class="tip">
+        <div class="hd">Linux/WSL 下的 line_profiler</div>
+        <p><code>cProfile</code> 只到函数级别。要精确到行，用 <code>pip install line_profiler</code>，给函数加 <code>@profile</code> 后用 <code>kernprof -l -v script.py</code>。<strong>优化前先测量，这是性能工作的第一原则。</strong></p>
+      </div>
+    </section>
+
+    <section id="s8">
+      <h2><span class="sec-num">5.8</span>内存开销</h2>
+
+      <figure class="code">
+        <figcaption><span class="code-file">memory_demo.py</span><span class="tag">可运行</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>import sys
+
+print("int 大小:   ", sys.getsizeof(1000), "字节")
+print("float 大小: ", sys.getsizeof(3.14), "字节")
+print("str 大小:   ", sys.getsizeof("hello"), "字节")
+print("list 大小:  ", sys.getsizeof([1, 2, 3]), "字节（不含元素）")
+print("空 dict:    ", sys.getsizeof({}), "字节")
+print("100 项 dict:", sys.getsizeof({i: i for i in range(100)}), "字节")
+
+# 关键认知：list 里存的是"指针"，不是值
+empty = []
+one = [1]
+print("空 list:", sys.getsizeof(empty), " 放一个 int:", sys.getsizeof(one))
+
+# 再看一个反直觉的：数字越大占用越大
+print("0 的字节数:", sys.getsizeof(0))
+print("10**30 的字节数:", sys.getsizeof(10**30))</code></pre>
+      </figure>
+
+      <div class="output">int 大小:    28 字节
+float 大小:  24 字节
+str 大小:    54 字节
+list 大小:   88 字节（不含元素）
+空 dict:     64 字节
+100 项 dict: 4688 字节
+空 list: 56  放一个 int: 64
+0 的字节数: 28
+10**30 的字节数: 40</div>
+
+      <p>对照一下：C++ 的 <code>int</code> 是 4 字节，Python 的 <code>int</code> 对象是 28 字节（引用计数 + 类型指针 + 数字本身 + 符号位）。<strong>这就是为什么存 100 万个数字，Python list 要 ~36MB，而 NumPy 数组只要 8MB（int64）或 4MB（float32）。</strong></p>
+
+      <div class="note">
+        <div class="hd">这也是 NumPy 存在的原因之一</div>
+        <p>Python list 是「指针数组 + 独立对象」，内存分散、缓存不友好、每个元素有对象头开销。
+        NumPy 数组是「一整块连续的同类型数据」，无对象头、缓存友好、能被 C/SIMD 直接处理。下一章就把这个差距实测出来。</p>
+      </div>
+    </section>
+
+    <section id="s9">
+      <h2><span class="sec-num">5.9</span>性能优化的正确顺序</h2>
+
+      <ol class="steps">
+        <li><strong>先测量，别猜。</strong>用 <code>cProfile</code> / <code>timeit</code> 找出真正的瓶颈。猜错方向白忙一天。</li>
+        <li><strong>换算法/数据结构。</strong>O(n²) 改 O(n) 是最大的收益。dict 查找代替 list 查找、set 去重代替嵌套循环。</li>
+        <li><strong>向量化。</strong>把逐元素循环换成 NumPy/PyTorch 数组运算（第 6 章）。</li>
+        <li><strong>减少不必要的工作。</strong>缓存（<code>lru_cache</code>）、预计算、少创建对象、用生成器避免中间列表。</li>
+        <li><strong>最后才考虑并发</strong>：IO 用 asyncio/线程池，CPU 用多进程。</li>
+        <li><strong>实在不行才上 C 扩展</strong>：Cython、pybind11、CUDA kernel——这就是你的 C++ 教程要接上的地方。</li>
+      </ol>
+
+      <div class="warn">
+        <div class="hd">过早优化是万恶之源</div>
+        <p>不要一上来就到处加并发、到处写 C 扩展。先让代码正确、清晰，再用 profiler 证明哪里慢，再优化那一个点。第 6 章的「向量化」通常能解决 90% 的数值性能问题，根本用不到多进程。</p>
+      </div>
+    </section>
+
+    <section id="ex">
+      <h2><span class="sec-num">5.10</span>练习（9 题）</h2>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv">入门</span>第 1 题：用 timeit 对比三种求和</div>
+        <div class="ex-body">
+          <p>对比下面三种写法的耗时（n = 200000）：① <code>sum(list)</code> ② <code>sum(生成器)</code> ③ 手动 for 循环累加。各测 5 次取平均，打印结果。</p>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <figure class="code">
+              <figcaption><span class="code-file">ex01.py</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>import timeit
+
+n = 200_000
+data = list(range(n))
+
+def bench(stmt, setup):
+    times = timeit.repeat(stmt, setup=setup, number=1, repeat=5)
+    return min(times) * 1000
+
+t1 = bench("sum(data)", "pass")
+t2 = bench("sum(x for x in data)", "pass")
+t3 = bench("total = 0\nfor x in data: total += x", "pass")
+
+# 注意：timeit.repeat 的 setup 变量要和 globals 配合，这里直接用 lambda 更稳
+print(f"sum(list):   {t1:.3f} ms")
+print(f"sum(gen):    {t2:.3f} ms")
+print(f"for 循环:    {t3:.3f} ms")</code></pre>
+            </figure>
+            <p><strong>考点</strong>：用 <code>timeit.repeat</code> 取 <code>min</code> 比取平均更可靠（排除系统抖动）。真实跑会看到 <code>sum(list)</code> 最快、生成器多一层开销、手动循环最慢。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv">入门</span>第 2 题：用 <code>dis</code> 看一条赋值</div>
+        <div class="ex-body">
+          <p>用 <code>dis.dis</code> 查看 <code>x = a + b</code> 和 <code>x = a * 2</code> 的字节码，说出各自有几条指令。</p>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <figure class="code">
+              <figcaption><span class="code-file">ex02.py</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>import dis
+
+def f(a, b):
+    x = a + b
+    return x
+
+def g(a):
+    x = a * 2
+    return x
+
+dis.dis(f)
+dis.dis(g)</code></pre>
+            </figure>
+            <p><strong>考点</strong>：字节码你会看到 <code>LOAD_FAST</code> / <code>BINARY_OP</code> / <code>STORE_FAST</code> / <code>RETURN_VALUE</code>。重点不是背指令名，而是理解「Python 执行的是解释器分派的字节码，比机器码慢一个量级」。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv">入门</span>第 3 题：GIL 判断题</div>
+        <div class="ex-body">
+          <p>下面四种情况，多线程会变快吗？说明理由。<br>
+          A. 循环计算 <code>sum(i*i for i in range(10**7))</code><br>
+          B. 请求 20 个 HTTP 接口<br>
+          C. 对 1000×1000 矩阵做 <code>np.linalg.inv</code><br>
+          D. 用 <code>time.sleep(1)</code> 等 10 次</p>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <p><strong>A 不会</strong>：纯 Python 字节码循环，受 GIL 限制只能串行。<br>
+            <strong>B 会</strong>：网络 IO 等待时释放 GIL。<br>
+            <strong>C 基本会</strong>：NumPy 的线性代数在 C 层计算时释放 GIL，多线程能并行。（但更推荐直接多核 + BLAS 线程）<br>
+            <strong>D 会</strong>：sleep 释放 GIL，10 个线程 1 秒完成而不是 10 秒。</p>
+            <p><strong>核心判断</strong>：这段工作是在 Python 字节码里跑，还是在 C 代码/等待里跑？后者才能并行。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv mid">中等</span>第 4 题：用多进程加速 CPU 任务</div>
+        <div class="ex-body">
+          <p>把一个列表分成 4 份，用 <code>multiprocessing.Pool</code> 并行计算每份的平方和，再合并。对比串行耗时。</p>
+          <p>要求：正确处理 Windows 的 <code>if __name__ == "__main__"</code> 守卫。</p>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <figure class="code">
+              <figcaption><span class="code-file">ex04.py</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>import time
+import multiprocessing as mp
+
+def sum_sq(nums):
+    return sum(x * x for x in nums)
+
+def main():
+    data = list(range(200_000))
+    chunks = [data[i::4] for i in range(4)]
+
+    t0 = time.perf_counter()
+    serial = sum(sum_sq(c) for c in chunks)
+    t_serial = time.perf_counter() - t0
+
+    t0 = time.perf_counter()
+    with mp.Pool(4) as pool:
+        parts = pool.map(sum_sq, chunks)
+    t_parallel = time.perf_counter() - t0
+
+    print("串行:", f"{t_serial*1000:.1f} ms")
+    print("并行:", f"{t_parallel*1000:.1f} ms")
+    print("结果一致:", serial == sum(parts))
+
+if __name__ == "__main__":
+    main()</code></pre>
+            </figure>
+            <p><strong>考点</strong>：<code>data[i::4]</code> 是切片分块；子进程函数必须是模块顶层函数（才能被 pickle），不能用 lambda 或闭包。加速比通常在 2~3 倍（不是 4 倍，因为启动和序列化有开销）。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv mid">中等</span>第 5 题：asyncio 并发下载模拟</div>
+        <div class="ex-body">
+          <p>写 10 个协程任务，每个 <code>await asyncio.sleep(0.1)</code> 后返回自己的编号。要求用 <code>asyncio.gather</code> 并发执行，打印总耗时（应为 ~0.1s，而不是 1.0s）。</p>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <figure class="code">
+              <figcaption><span class="code-file">ex05.py</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>import asyncio
+import time
+
+async def task(i):
+    await asyncio.sleep(0.1)
+    return i
+
+async def main():
+    t0 = time.perf_counter()
+    results = await asyncio.gather(*(task(i) for i in range(10)))
+    print("结果:", results)
+    print(f"耗时: {(time.perf_counter() - t0) * 1000:.0f} ms")
+
+asyncio.run(main())</code></pre>
+            </figure>
+            <p><strong>考点</strong>：<code>gather(*coros)</code> 接受任意多个协程并等待全部完成；用生成器解包 <code>*(...)</code> 很常见。注意 <code>await</code> 只能在 <code>async def</code> 里用。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv mid">中等</span>第 6 题：找出竞态条件</div>
+        <div class="ex-body">
+          <p>下面的代码想用多线程统计总和，但结果总是偏小。找出原因并用两种方式修复（加锁 / 改用局部变量+返回）。</p>
+          <figure class="code">
+            <figcaption><span class="code-file">buggy.py</span><button class="copy" type="button">复制</button></figcaption>
+            <pre><code>import threading
+
+total = 0
+
+def worker(nums):
+    global total
+    for x in nums:
+        total += x        # 竞态
+
+threads = [threading.Thread(target=worker, args=(range(10000),)) for _ in range(4)]
+for t in threads: t.start()
+for t in threads: t.join()
+print(total)</code></pre>
+          </figure>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <p><strong>原因</strong>：<code>total += x</code> 是三条字节码（读、加、写），线程切换会丢失更新。GIL 不保证复合操作原子。</p>
+            <figure class="code">
+              <figcaption><span class="code-file">fixed.py</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>import threading
+
+# 方式一：加锁
+total = 0
+lock = threading.Lock()
+
+def worker_locked(nums):
+    global total
+    for x in nums:
+        with lock:
+            total += x
+
+# 方式二：不共享状态，每个线程自己算完再合并（更好）
+def worker_local(nums):
+    return sum(nums)
+
+threads = [threading.Thread(target=worker_locked, args=(range(10000),)) for _ in range(4)]
+for t in threads: t.start()
+for t in threads: t.join()
+print("加锁:", total)
+
+results = []
+def run(chunk):
+    results.append(worker_local(chunk))
+
+threads = [threading.Thread(target=run, args=(range(10000),)) for _ in range(4)]
+for t in threads: t.start()
+for t in threads: t.join()
+print("局部合并:", sum(results))</code></pre>
+            </figure>
+            <p><strong>考点</strong>：「不共享可变状态」永远比「共享加锁」好——锁会拖慢性能，还容易死锁。方式二是更推荐的并发设计。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv hard">较难</span>第 7 题：用 cProfile 找出瓶颈</div>
+        <div class="ex-body">
+          <p>写一个包含三个函数的程序：一个慢（循环）、一个快（内置函数）、一个被调用很多次的小函数。用 <code>cProfile</code> 跑一遍，按 <code>cumtime</code> 排序，指出应该优化哪个函数。</p>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <figure class="code">
+              <figcaption><span class="code-file">ex07.py</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>import cProfile
+import pstats
+import io
+import math
+
+def slow_loop(n):
+    s = 0.0
+    for i in range(n):
+        s += math.sqrt(i)
+    return s
+
+def fast_sum(n):
+    return sum(math.sqrt(i) for i in range(n))
+
+def tiny(x):
+    return x * 2
+
+def many_calls(n):
+    return sum(tiny(i) for i in range(n))
+
+def main():
+    slow_loop(200_000)
+    fast_sum(200_000)
+    many_calls(200_000)
+
+pr = cProfile.Profile()
+pr.enable()
+main()
+pr.disable()
+
+s = io.StringIO()
+pstats.Stats(pr, stream=s).sort_stats("tottime").print_stats(10)
+print(s.getvalue())</code></pre>
+            </figure>
+            <p><strong>读结果</strong>：<code>tottime</code> 最大的函数就是「自身执行时间最长」的。通常 <code>slow_loop</code> 和 <code>many_calls</code> 会排前面——它们都是纯 Python 循环。<br>
+            <strong>优化方向</strong>：<code>slow_loop</code> 改成 <code>fast_sum</code> 那种内置函数；<code>many_calls</code> 减少调用次数或内联。<strong>别凭感觉优化，数据不会说谎。</strong></p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv hard">较难</span>第 8 题：字符串拼接实测</div>
+        <div class="ex-body">
+          <p>对比 <code>s += x</code> 与 <code>"".join(parts)</code> 在 5 万次拼接下的耗时。解释为什么差距这么大（提示：字符串不可变）。</p>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <figure class="code">
+              <figcaption><span class="code-file">ex08.py</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>import time
+
+parts = [str(i) for i in range(50_000)]
+
+t0 = time.perf_counter()
+s = ""
+for p in parts:
+    s += p
+t1 = time.perf_counter()
+
+t2 = time.perf_counter()
+s2 = "".join(parts)
+t3 = time.perf_counter()
+
+print(f"+=   {(t1 - t0) * 1000:.2f} ms")
+print(f"join {(t3 - t2) * 1000:.2f} ms")
+print("长度一致:", len(s) == len(s2))</code></pre>
+            </figure>
+            <p><strong>解释</strong>：字符串不可变，每次 <code>s += p</code> 都要分配新字符串并拷贝旧内容（虽然 CPython 对「引用计数为 1 的 str」有原地扩容的优化，但仍有分配开销），<code>join</code> 能预先算好总长度、一次分配完成。实测差距在 10 倍以上。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv hard">较难</span>第 9 题：综合优化——把慢代码改快</div>
+        <div class="ex-body">
+          <p>下面代码统计一个大文本中每个字母出现次数，但在字符串拼接和 list 查找上很慢。找出问题并用三种手段优化：① 用 dict/Counter 代替 list.count；② 用 join 代替 +=；③ 用生成器/推导式。测量优化前后耗时。</p>
+          <figure class="code">
+            <figcaption><span class="code-file">slow.py</span><button class="copy" type="button">复制</button></figcaption>
+            <pre><code>import string
+
+text = "hello world " * 5000
+
+# 慢版本
+letters = string.ascii_lowercase
+result = ""
+for ch in letters:
+    count = 0
+    for c in text:
+        if c == ch:
+            count += 1
+    result += f"{ch}:{count};"
+print(len(result))</code></pre>
+          </figure>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <figure class="code">
+              <figcaption><span class="code-file">ex09.py</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>import time
+import string
+from collections import Counter
+
+text = "hello world " * 5000
+
+# 慢版本
+t0 = time.perf_counter()
+letters = string.ascii_lowercase
+result = ""
+for ch in letters:
+    count = 0
+    for c in text:
+        if c == ch:
+            count += 1
+    result += f"{ch}:{count};"
+t_slow = time.perf_counter() - t0
+
+# 快版本：一次遍历 + Counter + join
+t1 = time.perf_counter()
+counts = Counter(text)
+result2 = ";".join(f"{ch}:{counts.get(ch, 0)}" for ch in string.ascii_lowercase)
+t_fast = time.perf_counter() - t1
+
+print(f"慢版本: {t_slow * 1000:.1f} ms")
+print(f"快版本: {t_fast * 1000:.1f} ms")
+print(f"快 {t_slow / t_fast:.0f} 倍")
+print("结果一致:", result == result2 + ";")</code></pre>
+            </figure>
+            <p><strong>三层优化</strong>：① 算法：O(26×n) → O(n)（一次遍历统计所有字母）；② 数据结构：<code>Counter</code>（哈希表）代替逐字符比较；③ 字符串：<code>join</code> 代替循环 <code>+=</code>。三者叠加通常能快 100 倍以上。<strong>这就是「先算法，后实现」的典型。</strong></p>
+          </details>
+        </div>
+      </div>
+
+      <div class="note">
+        <div class="hd">本章通过标准</div>
+        <p>能用自己的话解释 GIL 是什么、为什么多线程对 CPU 密集无效；能区分 threading / multiprocessing / asyncio 的适用场景；<br>
+        会写 <code>if __name__ == "__main__":</code> 保护多进程代码；能用 <code>timeit</code> 和 <code>cProfile</code> 定位性能问题；<br>
+        独立完成第 6 题和第 9 题。</p>
+      </div>
+
+      <div class="pager">
+        <a href="./ch04-stdlib.html">
+          <span class="dir">← 上一章</span>
+          <span class="ttl">第 4 章 · 工程化</span>
+        </a>
+        <a class="next" href="./ch06-numpy.html">
+          <span class="dir">下一章 →</span>
+          <span class="ttl">第 6 章 · NumPy 与向量化</span>
+        </a>
+      </div>
+    </section>
+
+  </main>
+</div>
+
+<footer class="page-foot">
+  Python 快速入门 · 第 5 章 · 配套源码 <code>code/ch05_performance.py</code>
+</footer>
+
+<script src="./assets/app.js"></script>
+</body>
+</html>

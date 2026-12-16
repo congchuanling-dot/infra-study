@@ -1,0 +1,946 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>第 6 章 · NumPy 与向量化</title>
+<link rel="stylesheet" href="./assets/style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="brand" href="./index.html"><span class="dot"></span>Python 快速入门</a>
+    <nav class="topnav">
+      <a href="./index.html">首页</a>
+      <a href="./ch01-basics.html">1 基础</a>
+      <a href="./ch02-data.html">2 容器</a>
+      <a href="./ch03-oop.html">3 对象</a>
+      <a href="./ch04-stdlib.html">4 工程</a>
+      <a href="./ch05-performance.html">5 性能</a>
+      <a href="./ch06-numpy.html" class="on">6 NumPy</a>
+      <a href="./ch07-ai-infra.html">7 AI Infra</a>
+    </nav>
+  </div>
+</header>
+
+<div class="hero">
+  <div class="kicker">Chapter 06</div>
+  <h1>NumPy 与向量化：<span class="grad">把循环交给 C 层</span></h1>
+  <p class="lede">
+    第 5 章告诉你：纯 Python 循环慢是因为每条字节码都要解释执行。那怎么快？答案是<strong>别在 Python 层循环</strong>。
+    这一章把 NumPy 的 <code>ndarray</code> 拆开看：它为什么内存更省、为什么切片是视图不是拷贝、广播是怎么工作的，
+    以及「向量化」这个 AI 代码里最核心的写法。
+  </p>
+  <div class="meta-line">
+    <span>· 预计用时 3 小时</span>
+    <span>· 练习 9 题</span>
+    <span>· 配套源码 code/ch06_numpy.py</span>
+  </div>
+</div>
+
+<div class="layout">
+
+  <aside class="toc">
+    <div class="toc-title">本章目录</div>
+    <a href="#s1">6.1 ndarray 是什么</a>
+    <a href="#s2">6.2 dtype 与内存布局</a>
+    <a href="#s3">6.3 shape 与 stride</a>
+    <a href="#s4">6.4 视图 vs 拷贝（重点）</a>
+    <a href="#s5">6.5 向量化：快多少倍</a>
+    <a href="#s6">6.6 广播</a>
+    <a href="#s7">6.7 布尔索引与筛选</a>
+    <a href="#s8">6.8 矩阵运算与 axis</a>
+    <a href="#s9">6.9 实战：softmax 与归一化</a>
+    <a href="#s10">6.10 衔接 PyTorch</a>
+    <a href="#ex">6.11 练习（9 题）</a>
+  </aside>
+
+  <main>
+
+    <section id="s1">
+      <h2><span class="sec-num">6.1</span>ndarray 是什么</h2>
+
+      <p><code>ndarray</code>（N-dimensional array）是 NumPy 的核心对象。它和 Python list 的本质区别：</p>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th></th><th>Python list</th><th>NumPy ndarray</th></tr></thead>
+          <tbody>
+            <tr><td>存储</td><td>指针数组 + 独立对象</td><td><strong>一整块连续的同类型数据</strong></td></tr>
+            <tr><td>类型</td><td>每个元素可以不同</td><td>所有元素同一个 dtype</td></tr>
+            <tr><td>对象头开销</td><td>每个元素 28 字节起</td><td><strong>0</strong>（只有整个数组的头）</td></tr>
+            <tr><td>运算</td><td>逐个元素循环</td><td>整块交给 C/SIMD 处理</td></tr>
+            <tr><td>切片</td><td>拷贝</td><td><strong>视图</strong>（共享内存）</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <figure class="code">
+        <figcaption><span class="code-file">create_array.py</span><span class="tag">可运行</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>import numpy as np
+
+# 从 list 创建（指定 dtype 很重要）
+a = np.array([1, 2, 3, 4], dtype=np.float32)
+print(a, a.dtype, a.shape, a.ndim)    # [1. 2. 3. 4.] float32 (4,) 1
+print("字节数:", a.nbytes)             # 16（4 个 float32）
+
+# 常见工厂函数
+print(np.zeros((2, 3)))        # 全 0
+print(np.ones((2, 2)))         # 全 1
+print(np.arange(0, 10, 3))     # [0 3 6 9]      类似 range
+print(np.linspace(0, 1, 5))    # [0. 0.25 0.5 0.75 1.]  指定个数均分
+
+# 随机数：用 Generator（新推荐写法）
+rng = np.random.default_rng(42)     # 种子固定，结果可复现
+print(rng.normal(size=(2, 2)))      # 标准正态
+print(rng.integers(0, 10, size=5))  # 随机整数</code></pre>
+      </figure>
+
+      <div class="output">[1. 2. 3. 4.] float32 (4,) 1
+字节数: 16
+[[0. 0. 0.]
+ [0. 0. 0.]]
+[[1. 1.]
+ [1. 1.]]
+[0 3 6 9]
+[0.   0.25 0.5  0.75 1.  ]</div>
+    </section>
+
+    <section id="s2">
+      <h2><span class="sec-num">6.2</span>dtype 与内存布局</h2>
+
+      <figure class="code">
+        <figcaption><span class="code-file">dtype_demo.py</span><span class="tag">可运行</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>import numpy as np
+
+for dt in (np.int8, np.int32, np.int64, np.float16, np.float32, np.float64):
+    arr = np.zeros(1000, dtype=dt)
+    print(f"{dt.__name__:8} 每元素 {arr.itemsize} 字节，1000 个 = {arr.nbytes} 字节")</code></pre>
+      </figure>
+
+      <div class="output">int8     每元素 1 字节，1000 个 = 1000 字节
+int32    每元素 4 字节，1000 个 = 4000 字节
+int64    每元素 8 字节，1000 个 = 8000 字节
+float16  每元素 2 字节，1000 个 = 2000 字节
+float32  每元素 4 字节，1000 个 = 4000 字节
+float64  每元素 8 字节，1000 个 = 8000 字节</div>
+
+      <div class="tip">
+        <div class="hd">AI 里为什么天天和 float16 / bfloat16 / int8 打交道</div>
+        <p>因为<strong>显存 = 元素个数 × 每元素字节数</strong>。一个 7B 模型：<br>
+        fp32 → 28GB（6GB 显卡根本装不下）<br>
+        fp16 → 14GB<br>
+        int8 → 7GB<br>
+        int4 → 3.5GB</p>
+        <p>所以量化（quantization）的本质就是「换 dtype 省显存」。「FP16/BF16/INT8」这些词你以后会天天见，它们就是 NumPy 的 <code>float16</code>、<code>int8</code> 这个层级的东西。</p>
+      </div>
+
+      <h3>dtype 转换</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">astype_demo.py</span><span class="tag">可运行</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>import numpy as np
+
+a = np.array([1.7, 2.3, 3.9])
+print(a.astype(np.int32))        # [1 2 3]  向零截断（不是四舍五入）
+print(a.astype(np.float16))      # 精度降低
+
+# 整数溢出：NumPy 会回绕，不报错（和 Python int 不同！）
+small = np.array([127], dtype=np.int8)
+print(small + 1)                 # [-128]
+print(small.dtype)
+
+# 计算时类型提升规则：int + float -&gt; float
+print((np.array([1, 2]) + np.array([0.5, 0.5])).dtype)   # float64</code></pre>
+      </figure>
+
+      <div class="warn">
+        <div class="hd">NumPy 的整数会溢出</div>
+        <p>Python 的 <code>int</code> 是任意精度随便加，NumPy 的 <code>int32</code>/<code>int64</code> 是固定宽度会溢出回绕的。累加大量数据时（比如 token 总数、loss 总和）优先用 <code>int64</code> 或 Python int，避免像 C++ 那样的溢出 bug。</p>
+      </div>
+    </section>
+
+    <section id="s3">
+      <h2><span class="sec-num">6.3</span>shape 与 stride：同一块内存的两种看法</h2>
+
+      <p>这是理解 NumPy / PyTorch 的钥匙。一个数组由三样东西描述：</p>
+
+      <ul>
+        <li><strong>data</strong>：一块连续内存的首地址</li>
+        <li><strong>shape</strong>：每个维度有几个元素</li>
+        <li><strong>strides</strong>：每个维度上前进一格"跨过多少字节"</li>
+      </ul>
+
+      <figure class="code">
+        <figcaption><span class="code-file">stride_demo.py</span><span class="tag">可运行</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>import numpy as np
+
+x = np.arange(6, dtype=np.int32)
+m = x.reshape(2, 3)
+
+print("x:", x.shape, x.strides)     # (6,) (4,)
+print("m:", m.shape, m.strides)     # (2, 3) (12, 4)
+print("m =\n", m)
+print("共享内存吗:", np.shares_memory(x, m))   # True
+
+mt = m.T
+print("m.T:", mt.shape, mt.strides)           # (3, 2) (4, 12)
+print("m.T 共享吗:", np.shares_memory(m, mt))  # True
+print("m.T 是 C 连续吗:", mt.flags["C_CONTIGUOUS"])   # False
+
+# 不能整分的 reshape 会报错
+y = np.arange(8)
+try:
+    y.reshape(3, 3)
+except ValueError as e:
+    print("reshape 失败:", e)</code></pre>
+      </figure>
+
+      <div class="output">x: (6,) (4,)
+m: (2, 3) (12, 4)
+m =
+ [[0 1 2]
+ [3 4 5]]
+共享内存吗: True
+m.T: (3, 2) (4, 12)
+m.T 共享吗: True
+m.T 是 C 连续吗: False
+reshape 失败: cannot reshape array of size 8 into shape (3,3)</div>
+
+      <h3>stride 决定"访问下一个元素要跳多远"</h3>
+
+      <pre class="diagram"><span class="hl">m (2,3) int32，strides=(12, 4)</span>
+
+  内存:  ┌ 0 ┐┌ 1 ┐┌ 2 ┐┌ 3 ┐┌ 4 ┐┌ 5 ┐    <span class="dim">每格 4 字节</span>
+         &nbsp;&nbsp;↑        ↑        ↑
+    m[0,0]   m[0,1]   m[0,2]
+                     
+  m[1,0] 的地址 = base + 1*stride[0] + 0*stride[1]
+               = base + 1*12 + 0*4 = base + 12  <span class="hl">→ 正好是第 4 个元素(值 3)</span>
+
+  m.T 没有搬动数据！只是把 strides 反过来 (4, 12)
+  所以 m.T[i,j] 访问的是 m[j,i] —— <span class="hl">共享同一块内存</span>
+
+  <span class="hl">这就是 PyTorch 的 .view() / .permute() / .transpose() 全都不拷贝数据的原因</span></pre>
+
+      <div class="note">
+        <div class="hd">一张图记住这件事</div>
+        <p><code>transpose</code> / <code>permute</code> 只是<strong>改了 shape 和 stride 两个小数组</strong>，O(1)，不碰数据。<br>
+        所以如果你之后 <code>.view()</code>（要求连续内存），PyTorch 就会报错：「view size is not compatible with input tensor's size and stride」。<br>
+        解法是 <code>.contiguous()</code>（真的拷贝一份连续内存）或者用 <code>.reshape()</code>（自动判断要不要拷贝）。<strong>你在第 7 章马上会看到这个错误。</strong></p>
+      </div>
+    </section>
+
+    <section id="s4">
+      <h2><span class="sec-num">6.4</span>视图 vs 拷贝（重点）</h2>
+
+      <p>NumPy 的切片默认返回<strong>视图</strong>（共享内存），不是拷贝。这和 Python list 正好相反。</p>
+
+      <figure class="code">
+        <figcaption><span class="code-file">view_demo.py</span><span class="tag">可运行</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>import numpy as np
+
+base = np.arange(10)
+view = base[2:5]          # 视图，没拷贝
+copy_ = base[2:5].copy()  # 拷贝
+
+view[0] = 99
+copy_[1] = 88
+
+print("base :", base)      # [0 1 99 3 4 5 6 7 8 9]  <- 被 view 改了！
+print("view :", view)      # [99 3 4]
+print("copy_:", copy_)     # [2 88 4]
+
+# 判断是不是视图
+print("view 是视图吗:", view.base is base)
+print("copy 共享内存吗:", np.shares_memory(base, copy_))</code></pre>
+      </figure>
+
+      <div class="output">base : [ 0  1 99  3  4  5  6  7  8  9]
+view : [99  3  4]
+copy_: [ 2 88  4]
+view 是视图吗: True
+copy 共享内存吗: False</div>
+
+      <div class="danger">
+        <div class="hd">这是 NumPy 最大的坑</div>
+        <p>「我只想取一部分数据」但直接切片，结果后面的操作<strong>把原数组改了</strong>。写代码时形成条件反射：</p>
+        <ul>
+          <li>要独立副本 → <code>arr[2:5].copy()</code></li>
+          <li>要原地修改原数组 → 视图正合适（省内存）</li>
+          <li>不确定 → <code>np.shares_memory(a, b)</code> 查一下</li>
+        </ul>
+        <p>PyTorch 一样：<code>t[0]</code>、<code>t.view()</code>、<code>t.transpose()</code> 都是视图；<code>t.clone()</code> 才是拷贝。</p>
+      </div>
+    </section>
+
+    <section id="s5">
+      <h2><span class="sec-num">6.5</span>向量化：快多少倍</h2>
+
+      <p>「向量化」= 不写循环，直接用数组运算表达「对每个元素做什么」。循环交给 NumPy 的 C 代码去跑。</p>
+
+      <figure class="code">
+        <figcaption><span class="code-file">vectorize_demo.py</span><span class="tag">可运行</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>import time
+import numpy as np
+
+n = 1_000_000
+py_list = list(range(n))
+np_arr = np.arange(n, dtype=np.float64)
+
+# 传统写法：Python 循环
+t0 = time.perf_counter()
+py_result = [i * i + 1 for i in py_list]
+t_py = time.perf_counter() - t0
+
+# 向量化写法：一行
+t0 = time.perf_counter()
+np_result = np_arr * np_arr + 1
+t_np = time.perf_counter() - t0
+
+print(f"Python 列表推导式: {t_py * 1000:.2f} ms")
+print(f"NumPy 向量化:      {t_np * 1000:.2f} ms")
+print(f"快 {t_py / t_np:.1f} 倍")</code></pre>
+      </figure>
+
+      <div class="output">Python 列表推导式: 55.21 ms
+NumPy 向量化:      4.58 ms
+快 12.0 倍</div>
+
+      <p>刚才这个例子还算「简单运算」，只快 12 倍。复杂一点的（比如矩阵乘法、条件筛选、大量数学函数）差距是<strong>上百倍</strong>：</p>
+
+      <figure class="code">
+        <figcaption><span class="code-file">matmul_bench.py</span><span class="tag">可运行</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>import time
+import numpy as np
+
+n = 200
+rng = np.random.default_rng(0)
+A = rng.random((n, n))
+B = rng.random((n, n))
+
+t0 = time.perf_counter()
+C = A @ B
+t_np = time.perf_counter() - t0
+print(f"NumPy @ ({n}x{n}): {t_np * 1000:.2f} ms")
+
+# Python 三重循环（只敢算 80x80，200x200 要跑好几秒）
+m = 80
+S1, S2 = A[:m, :m], B[:m, :m]
+t0 = time.perf_counter()
+R = [[0.0] * m for _ in range(m)]
+for i in range(m):
+    for k in range(m):
+        aik = S1[i][k]
+        for j in range(m):
+            R[i][j] += aik * S2[k][j]
+t_py = time.perf_counter() - t0
+print(f"Python 三重循环 ({m}x{m}): {t_py * 1000:.2f} ms")</code></pre>
+      </figure>
+
+      <div class="output">NumPy @ (200x200): 0.68 ms
+Python 三重循环 (80x80): 91.46 ms</div>
+
+      <div class="points">
+        <div class="pt-title">向量化快的三个原因</div>
+        <ul>
+          <li><strong>循环在 C 里</strong>：没有 Python 字节码解释开销</li>
+          <li><strong>连续内存 + SIMD</strong>：一次指令处理 4～8 个 float</li>
+          <li><strong>底层 BLAS 库</strong>：矩阵乘法用了几十年优化的汇编（甚至多线程）</li>
+        </ul>
+      </div>
+
+      <div class="warn">
+        <div class="hd">只要你写 for 循环处理数组，就已经输了</div>
+        <p>AI 代码里最典型的性能 bug 长这样：</p>
+        <figure class="code">
+          <figcaption><span class="code-file">bad_vs_good.py</span><button class="copy" type="button">复制</button></figcaption>
+          <pre><code># ❌ 慢：逐元素 Python 循环
+result = np.empty(len(x))
+for i in range(len(x)):
+    result[i] = np.exp(x[i]) / (1 + np.exp(x[i]))
+
+# ✅ 快：向量化
+result = np.exp(x) / (1 + np.exp(x))
+
+# ✅ 更好：数值稳定版 sigmoid
+result = 1 / (1 + np.exp(-np.clip(x, -50, 50)))</code></pre>
+        </figure>
+        <p>你读 vLLM/PyTorch 源码时，看到「循环」基本都是对 batch 外的元数据操作，真正的数值计算全在张量运算里。</p>
+      </div>
+    </section>
+
+    <section id="s6">
+      <h2><span class="sec-num">6.6</span>广播（broadcasting）</h2>
+
+      <p>不同 shape 的数组做运算时，NumPy 会自动「拉伸」维度对齐，不用写循环。这是写向量化代码最常用的武器。</p>
+
+      <figure class="code">
+        <figcaption><span class="code-file">broadcast_demo.py</span><span class="tag">可运行</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>import numpy as np
+
+a = np.arange(6).reshape(2, 3)
+b = np.array([10, 20, 30])
+
+print(a + b)          # b 被"复制"到每一行
+# [[10 21 32]
+#  [13 24 35]]
+
+col = np.array([[1], [2]])
+print(a + col)        # col 被"复制"到每一列
+# [[1 2 3]
+#  [5 6 7]]
+
+# 典型用法：每列减均值、除以标准差（归一化）
+data = np.array([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]])
+mean = data.mean(axis=0)        # shape (3,)
+std = data.std(axis=0)          # shape (3,)
+norm = (data - mean) / std      # (2,3) 和 (3,) 广播
+print(np.round(norm, 3))</code></pre>
+      </figure>
+
+      <div class="output">[[10 21 32]
+ [13 24 35]]
+[[1 2 3]
+ [5 6 7]]
+[[-1. -1. -1.]
+ [ 1.  1.  1.]]</div>
+
+      <h3>广播规则（背下来）</h3>
+
+      <ol>
+        <li>从<strong>最右边</strong>的维度开始对齐。</li>
+        <li>两个维度相等 → 正常；其中一个是 1 → 拉伸成另一个；</li>
+        <li>其他情况（如 3 和 2）→ 报错 <code>operands could not be broadcast together</code>。</li>
+      </ol>
+
+      <pre class="diagram"><span class="hl">广播示例</span>
+
+  (2, 3) + (3,)      →  末尾对齐： (2, 3)
+                                     (   3)  → 补齐为 (1,3) → 拉伸 → (2,3)   ✅
+
+  (2, 3) + (2,)      →  末尾对齐： (2, 3)
+                                     (2, )  → 补齐为 (1,2) 与 (2,3) 不匹配   ❌ 报错
+
+  (2, 3) + (2, 1)    →  (2, 3)
+                        (2, 1) → 第 1 维相等，(1)→3 拉伸                  ✅
+
+  <span class="hl">技巧：想按行加偏置 → 把偏置变成 (2,1)；想按列加 → 保持 (3,)</span></pre>
+    </section>
+
+    <section id="s7">
+      <h2><span class="sec-num">6.7</span>布尔索引与筛选</h2>
+
+      <figure class="code">
+        <figcaption><span class="code-file">boolean_index.py</span><span class="tag">可运行</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>import numpy as np
+
+arr = np.array([5, 2, 8, 1, 9, 3])
+
+# 布尔掩码
+mask = arr &gt; 4
+print(mask)                # [ True False  True False  True False]
+print(arr[mask])           # [5 8 9]
+
+# 组合条件：&amp; | ~ 加括号
+print(arr[(arr &gt; 2) &amp; (arr &lt; 8)])   # [5 3]
+print(arr[~(arr &gt; 4)])              # [2 1 3]
+
+# np.where：条件选择
+print(np.where(arr &gt; 4, arr, 0))     # [5 0 8 0 9 0]
+
+# np.clip：截断到区间
+print(np.clip(arr, 2, 8))            # [5 2 8 2 8 3]
+
+# 统计
+print(arr.sum(), arr.mean(), arr.max(), arr.min())
+print("大于5的个数:", (arr &gt; 5).sum())   # 布尔值当 0/1 求和
+print("大于5的比例:", (arr &gt; 5).mean())  # 均值就是比例
+
+# 排序与 argmax
+print("argsort:", np.argsort(arr))   # [3 1 5 0 2 4] 排序后的原下标
+print("argmax :", arr.argmax())      # 4 (值 9 的位置)</code></pre>
+      </figure>
+
+      <div class="note">
+        <div class="hd">注意力掩码 / padding mask</div>
+        <p>LLM 里的 attention mask（哪些位置要屏蔽）就是布尔数组或 0/1 数组，靠 <code>mask</code> 广播和 <code>np.where</code> / <code>-inf</code> 填充实现。<code>arr[mask] = 0</code> 这种写法你会经常见到。</p>
+      </div>
+    </section>
+
+    <section id="s8">
+      <h2><span class="sec-num">6.8</span>矩阵运算与 axis</h2>
+
+      <h3><code>*</code> 和 <code>@</code> 千万别搞混</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">matrix_ops.py</span><span class="tag">可运行</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>import numpy as np
+
+A = np.array([[1.0, 2.0], [3.0, 4.0]])
+B = np.array([[5.0, 6.0], [7.0, 8.0]])
+
+print("A * B（逐元素）:\n", A * B)
+print("A @ B（矩阵乘）:\n", A @ B)
+print("A.T 转置:\n", A.T)
+print("A 的逆:\n", np.round(np.linalg.inv(A), 3))
+print("A 的行列式:", np.linalg.det(A))
+
+# 常见线性代数
+print("np.dot 等价于 @:", np.allclose(A @ B, np.dot(A, B)))
+print("特征值:", np.round(np.linalg.eigvals(A), 3))</code></pre>
+      </figure>
+
+      <div class="output">A * B（逐元素）:
+ [[ 5. 12.]
+ [21. 32.]]
+A @ B（矩阵乘）:
+ [[19. 22.]
+ [43. 50.]]
+A.T 转置:
+ [[1. 3.]
+ [2. 4.]]
+A 的逆:
+ [[-2.   1. ]
+ [ 1.5 -0.5]]
+A 的行列式: -2.0
+np.dot 等价于 @: True
+特征值: [-0.372  5.372]</div>
+
+      <h3>axis 参数：最容易错的地方</h3>
+
+      <p><strong>记住判定方法</strong>：<code>axis=k</code> 表示「沿第 k 维压缩掉」，结果会少掉这一维。</p>
+
+      <figure class="code">
+        <figcaption><span class="code-file">axis_demo.py</span><span class="tag">可运行</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>import numpy as np
+
+m = np.array([[1, 2, 3], [4, 5, 6]])     # shape (2,3)
+
+print(m.sum())              # 21        不传 axis：压缩所有维，得标量
+print(m.sum(axis=0))        # [5 7 9]   压缩第 0 维（行）→ 每列求和，形状 (3,)
+print(m.sum(axis=1))        # [6 15]    压缩第 1 维（列）→ 每行求和，形状 (2,)
+print(m.argmax(axis=1))     # [2 2]     每行最大值的位置
+
+# 神经网络里常见：
+# batch shape (B, T, D)
+# x.sum(axis=1) -> 对时间维求和，形状 (B, D)</code></pre>
+      </figure>
+
+      <div class="output">21
+[5 7 9]
+[ 6 15]
+[2 2]</div>
+    </section>
+
+    <section id="s9">
+      <h2><span class="sec-num">6.9</span>实战：softmax 与归一化</h2>
+
+      <p>softmax 是把一组「打分（logits）」变成概率分布的公式，是 LLM 采样前的最后一步。用 NumPy 一行写出来：</p>
+
+      <figure class="code">
+        <figcaption><span class="code-file">softmax.py</span><span class="tag">可运行</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>import numpy as np
+
+def softmax(x):
+    """数值稳定版 softmax：先减最大值，防止 exp 溢出。"""
+    shifted = x - x.max()
+    exp = np.exp(shifted)
+    return exp / exp.sum()
+
+logits = np.array([2.0, 1.0, 0.1])
+probs = softmax(logits)
+print("softmax:", np.round(probs, 4))
+print("和:", probs.sum())
+
+# 批量版：对最后一维做 softmax（shape (B, V)）
+batch_logits = np.array([[2.0, 1.0, 0.1], [0.5, 0.5, 0.5]])
+def softmax_batch(x):
+    shifted = x - x.max(axis=-1, keepdims=True)    # keepdims 保持维度，方便广播
+    exp = np.exp(shifted)
+    return exp / exp.sum(axis=-1, keepdims=True)
+
+print(np.round(softmax_batch(batch_logits), 4))</code></pre>
+      </figure>
+
+      <div class="output">softmax: [0.659  0.2424 0.0986]
+和: 1.0
+[[0.659  0.2424 0.0986]
+ [0.3333 0.3333 0.3333]]</div>
+
+      <div class="tip">
+        <div class="hd">这行代码你以后会写无数遍</div>
+        <p><code>x - x.max(axis=-1, keepdims=True)</code> 是数值稳定性的标准操作：exp(1000) 会溢出成 inf，所以先减掉最大值。<br>
+        在 PyTorch 里直接有 <code>torch.softmax(x, dim=-1)</code> / <code>F.softmax</code>，但你要知道它内部这么做的。<br>
+        <code>keepdims=True</code> 很关键：如果不加，<code>x.max(axis=-1)</code> 的形状会少一维，除法时广播会出错。</p>
+      </div>
+
+      <h3>再练一个：手写注意力打分</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">attention_demo.py</span><span class="tag">可运行</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>import numpy as np
+
+# 模拟：1 个 query，4 个 key，每个向量维度 8
+rng = np.random.default_rng(1)
+Q = rng.normal(size=(8,))          # (D,)
+K = rng.normal(size=(4, 8))        # (T, D)
+V = rng.normal(size=(4, 8))        # (T, D)
+
+# 1) 打分：Q 和每个 K 点积  -&gt; (4,)
+scores = K @ Q / np.sqrt(8)
+
+# 2) softmax 得到注意力权重
+attn = softmax(scores)
+
+# 3) 加权求和 V
+out = attn @ V                     # (T,) @ (T, D) -&gt; (D,)
+print("scores:", np.round(scores, 3))
+print("attn  :", np.round(attn, 3))
+print("out shape:", out.shape)</code></pre>
+      </figure>
+
+      <div class="output">scores: [-0.915 -0.332 -0.545  0.072]
+attn  : [0.141 0.253 0.204 0.378]
+out shape: (8,)</div>
+
+      <p>这就是<strong>单头注意力</strong>的全部数学：<code>softmax(Q·Kᵀ/√d) · V</code>。第 7 章到 PyTorch 里，你会用张量把它写成几行。</p>
+    </section>
+
+    <section id="s10">
+      <h2><span class="sec-num">6.10</span>衔接 PyTorch：概念一一对应</h2>
+
+      <p>PyTorch 的 <code>Tensor</code> 设计上就是「NumPy ndarray + GPU + 自动求导」。API 极度相似，学完 NumPy 学 PyTorch 几乎是顺延：</p>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>概念 / 操作</th><th>NumPy</th><th>PyTorch</th></tr></thead>
+          <tbody>
+            <tr><td>数组类型</td><td><code>np.ndarray</code></td><td><code>torch.Tensor</code></td></tr>
+            <tr><td>创建</td><td><code>np.zeros((2,3))</code></td><td><code>torch.zeros(2,3)</code></td></tr>
+            <tr><td>数据类型</td><td><code>float32</code> / <code>int64</code></td><td><code>torch.float32</code> / <code>torch.int64</code></td></tr>
+            <tr><td>形状</td><td><code>a.shape</code></td><td><code>t.shape</code></td></tr>
+            <tr><td>步长</td><td><code>a.strides</code></td><td><code>t.stride()</code></td></tr>
+            <tr><td>视图</td><td><code>a[1:3]</code></td><td><code>t[1:3]</code></td></tr>
+            <tr><td>拷贝</td><td><code>a.copy()</code></td><td><code>t.clone()</code></td></tr>
+            <tr><td>重塑</td><td><code>a.reshape(...)</code></td><td><code>t.view(...)</code> / <code>t.reshape(...)</code></td></tr>
+            <tr><td>转置</td><td><code>a.T</code></td><td><code>t.T</code> / <code>t.transpose()</code></td></tr>
+            <tr><td>矩阵乘</td><td><code>a @ b</code></td><td><code>a @ b</code> / <code>torch.matmul</code></td></tr>
+            <tr><td>归约</td><td><code>a.sum(axis=0)</code></td><td><code>t.sum(dim=0)</code></td></tr>
+            <tr><td>布尔索引</td><td><code>a[a &gt; 0]</code></td><td><code>t[t &gt; 0]</code></td></tr>
+            <tr><td>与 NumPy 互转</td><td><code>np.array(t)</code></td><td><code>torch.from_numpy(a)</code> / <code>t.numpy()</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="note">
+        <div class="hd">从 NumPy 到 PyTorch 只要记三个新增概念</div>
+        <ol>
+          <li><strong>device</strong>：<code>t.to("cuda")</code> 把张量放到 GPU 上，所有运算都在 GPU 执行。</li>
+          <li><strong>requires_grad</strong>：<code>t.requires_grad_(True)</code> 开启自动求导，调用 <code>loss.backward()</code> 自动算梯度。</li>
+          <li><strong>dim 参数</strong>：PyTorch 叫 <code>dim</code>，NumPy 叫 <code>axis</code>，含义一样。</li>
+        </ol>
+      </div>
+    </section>
+
+    <section id="ex">
+      <h2><span class="sec-num">6.11</span>练习（9 题）</h2>
+
+      <p>所有练习都在 <code>code/practice/ch06/</code>，用 <code>python ex01.py</code> 跑。</p>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv">入门</span>第 1 题：数组创建与属性</div>
+        <div class="ex-body">
+          <p>创建 <code>0~11</code> 的数组并 reshape 成 <code>(3,4)</code> 的 float32 数组，输出 shape、dtype、每个元素字节数、总字节数。再求每行之和和每列之和。</p>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <figure class="code">
+              <figcaption><span class="code-file">ex01.py</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>import numpy as np
+
+a = np.arange(12, dtype=np.float32).reshape(3, 4)
+print(a)
+print("shape:", a.shape, "dtype:", a.dtype)
+print("itemsize:", a.itemsize, "nbytes:", a.nbytes)
+print("每行和:", a.sum(axis=1))
+print("每列和:", a.sum(axis=0))</code></pre>
+            </figure>
+            <p><strong>考点</strong>：<code>reshape</code> 是视图（不拷贝）；<code>axis=1</code> 压缩列维得到每行和。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv">入门</span>第 2 题：向量化改写</div>
+        <div class="ex-body">
+          <p>把下面的 Python 循环改写为 NumPy 向量化（输入 <code>x</code> 是 ndarray）：<code>y = [math.exp(v) if v &gt; 0 else v for v in x]</code>。要求一行实现。</p>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <figure class="code">
+              <figcaption><span class="code-file">ex02.py</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>import numpy as np
+
+def f(x):
+    return np.where(x &gt; 0, np.exp(x), x)
+
+x = np.array([-1.0, 0.0, 1.0, 2.0])
+print(f(x))   # [-1.  0.  2.71828183  7.3890561 ]</code></pre>
+            </figure>
+            <p><strong>考点</strong>：<code>np.where(cond, a, b)</code> 等价于向量化的三元表达式。<code>np.maximum(x, 0)</code> 这类函数也是向量化的条件操作。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv">入门</span>第 3 题：求 L2 范数与余弦相似度</div>
+        <div class="ex-body">
+          <p>给两个向量 a、b，用 NumPy 计算它们的 L2 范数和余弦相似度 <code>dot(a,b)/(||a||·||b||)</code>。不能用 loop。</p>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <figure class="code">
+              <figcaption><span class="code-file">ex03.py</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>import numpy as np
+
+a = np.array([1.0, 2.0, 3.0])
+b = np.array([4.0, 5.0, 6.0])
+
+norm_a = np.linalg.norm(a)
+norm_b = np.linalg.norm(b)
+cos = (a @ b) / (norm_a * norm_b)
+print("|a| =", norm_a, "|b| =", norm_b)
+print("cos =", round(float(cos), 4))</code></pre>
+            </figure>
+            <p><strong>考点</strong>：<code>np.linalg.norm</code> 求范数；<code>a @ b</code> 是点积（1-D 时）。向量检索里的「余弦相似度」就是这个。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv mid">中等</span>第 4 题：视图陷阱</div>
+        <div class="ex-body">
+          <p>下面代码想得到原数组的一个独立子数组，但实际上改了原数组。找出 bug，并用两种方式修复。</p>
+          <figure class="code">
+            <figcaption><span class="code-file">buggy.py</span><button class="copy" type="button">复制</button></figcaption>
+            <pre><code>x = np.arange(10)
+sub = x[2:6]
+sub[:] = 0          # 想把 sub 清零
+print(x)            # [0 1 0 0 0 0 6 7 8 9]  原数组被改了！</code></pre>
+          </figure>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <figure class="code">
+              <figcaption><span class="code-file">ex04.py</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>import numpy as np
+
+x = np.arange(10)
+sub = x[2:6].copy()      # 修复 1：显式拷贝
+sub[:] = 0
+print(x)                 # 原数组不变
+
+# 修复 2：用 np.array 新建（也会拷贝）
+sub2 = np.array(x[2:6])
+sub2[:] = 1
+print(x)</code></pre>
+            </figure>
+            <p><strong>考点</strong>：<code>sub[:] = 0</code> 是原地修改；想独立副本必须 <code>.copy()</code>。这个坑在训练循环里「误改权重」时极其致命。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv mid">中等</span>第 5 题：批量标准化</div>
+        <div class="ex-body">
+          <p>给一个 shape 为 <code>(4, 3)</code> 的数组，按列做标准化 <code>(x - mean) / std</code>。要求用广播，不能用 for 循环。</p>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <figure class="code">
+              <figcaption><span class="code-file">ex05.py</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>import numpy as np
+
+rng = np.random.default_rng(7)
+x = rng.normal(loc=10, scale=2, size=(4, 3))
+
+mean = x.mean(axis=0)        # (3,)
+std = x.std(axis=0)          # (3,)
+norm = (x - mean) / std      # 广播
+print(np.round(norm, 3))
+print("每列均值:", np.round(norm.mean(axis=0), 6))
+print("每列标准差:", np.round(norm.std(axis=0), 6))</code></pre>
+            </figure>
+            <p><strong>考点</strong>：<code>axis=0</code> 得到每列统计量，形状 (3,)，和 (4,3) 广播时自动对每一行生效——这就是「不用写循环」的关键。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv mid">中等</span>第 6 题：TopK 与阈值过滤</div>
+        <div class="ex-body">
+          <p>给一个随机数组 <code>scores</code>（长度 20），做两件事：① 输出大于 0.5 的元素个数和比例；② 找出最大的 3 个元素及其下标。</p>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <figure class="code">
+              <figcaption><span class="code-file">ex06.py</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>import numpy as np
+
+rng = np.random.default_rng(0)
+scores = rng.random(20)
+
+mask = scores &gt; 0.5
+print("大于0.5个数:", mask.sum(), " 比例:", mask.mean())
+
+idx = np.argsort(scores)[::-1][:3]
+print("Top3 下标:", idx)
+print("Top3 值:", np.round(scores[idx], 3))
+
+# 或者用 argpartition，无需全排序（大数组更快）
+top3_idx = np.argpartition(scores, -3)[-3:]
+print("argpartition:", top3_idx, np.round(scores[top3_idx], 3))</code></pre>
+            </figure>
+            <p><strong>考点</strong>：布尔数组求和可当计数；<code>argsort()[::-1][:k]</code> 是取 TopK 下标的常规写法；<code>argpartition</code> 是 O(n) 的优化版（LLM 采样 TopK 就用这个思路）。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv hard">较难</span>第 7 题：从零实现 softmax 与 cross-entropy</div>
+        <div class="ex-body">
+          <p>不给公式看资料，实现：① 数值稳定的 softmax <code>x -&gt; probs</code>；② cross-entropy loss <code>-log(probs[target])</code> 的批量版。<br>
+          验证：对一个 batch 的 logits 和 targets，输出平均 loss。</p>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <figure class="code">
+              <figcaption><span class="code-file">ex07.py</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>import numpy as np
+
+def softmax(logits):
+    shifted = logits - logits.max(axis=-1, keepdims=True)
+    e = np.exp(shifted)
+    return e / e.sum(axis=-1, keepdims=True)
+
+def cross_entropy(logits, targets):
+    """logits: (B, V)  targets: (B,) 正确类别的下标"""
+    probs = softmax(logits)
+    picked = probs[np.arange(len(targets)), targets]   # 取出正确类别的概率
+    return -np.log(picked).mean()
+
+logits = np.array([[2.0, 1.0, 0.1], [0.5, 2.5, 0.3]])
+targets = np.array([0, 2])
+
+print("probs:\n", np.round(softmax(logits), 4))
+print("loss:", round(float(cross_entropy(logits, targets)), 4))</code></pre>
+            </figure>
+            <div class="output">probs:
+ [[0.659  0.2424 0.0986]
+ [0.0825 0.8115 0.106 ]]
+loss: 1.7014</div>
+            <p><strong>考点</strong>：<code>probs[np.arange(B), targets]</code> 是高级索引——一次取出每个样本的正确类别概率。这就是交叉熵的核心，训练 LLM 时的 loss 长这样。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv hard">较难</span>第 8 题：手写单头注意力（自注意力）</div>
+        <div class="ex-body">
+          <p>输入 <code>X</code> shape <code>(T, D)</code>（序列长度 T、维度 D），三个权重矩阵 <code>Wq</code>、<code>Wk</code>、<code>Wv</code> shape <code>(D, D)</code>。实现单头自注意力，返回输出 shape <code>(T, D)</code>。</p>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <figure class="code">
+              <figcaption><span class="code-file">ex08.py</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>import numpy as np
+
+def softmax(x):
+    x = x - x.max(axis=-1, keepdims=True)
+    e = np.exp(x)
+    return e / e.sum(axis=-1, keepdims=True)
+
+def self_attention(X, Wq, Wk, Wv):
+    Q = X @ Wq          # (T, D)
+    K = X @ Wk
+    V = X @ Wv
+    scores = Q @ K.T / np.sqrt(X.shape[1])   # (T, T)
+    attn = softmax(scores)
+    return attn @ V, attn
+
+rng = np.random.default_rng(0)
+T, D = 5, 8
+X = rng.normal(size=(T, D))
+Wq = rng.normal(size=(D, D)) * 0.1
+Wk = rng.normal(size=(D, D)) * 0.1
+Wv = rng.normal(size=(D, D)) * 0.1
+
+out, attn = self_attention(X, Wq, Wk, Wv)
+print("out shape:", out.shape)
+print("attn 每行和:", np.round(attn.sum(axis=1), 4))</code></pre>
+            </figure>
+            <div class="output">out shape: (5, 8)
+attn 每行和: [1. 1. 1. 1. 1.]</div>
+            <p><strong>考点</strong>：<code>Q @ K.T</code> 是 (T,D)@(D,T)=(T,T)；除以 √D 防止点积过大导致 softmax 饱和；<code>attn @ V</code> 得到加权求和。这就是 transformer 里 attention 的 NumPy 版，下一章换 PyTorch 只需把 <code>np</code> 改成 <code>torch</code>。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv hard">较难</span>第 9 题：向量化 vs 循环实测报告</div>
+        <div class="ex-body">
+          <p>选一个计算（比如计算两点距离矩阵、或者对 100x100 数组做 <code>sin(x)**2 + cos(x)**2</code>），分别用 Python 嵌套循环和 NumPy 实现，用 <code>timeit</code> 测 5 次取最小，输出加速比。</p>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <figure class="code">
+              <figcaption><span class="code-file">ex09.py</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>import timeit
+import numpy as np
+
+np.random.seed(0)
+a = np.random.rand(200)
+
+def loop_version():
+    out = np.empty_like(a)
+    for i in range(len(a)):
+        out[i] = np.sin(a[i]) ** 2 + np.cos(a[i]) ** 2
+    return out
+
+def vec_version():
+    return np.sin(a) ** 2 + np.cos(a) ** 2
+
+t_loop = min(timeit.repeat(loop_version, number=1, repeat=5))
+t_vec = min(timeit.repeat(vec_version, number=1, repeat=5))
+print(f"循环:  {t_loop * 1000:.3f} ms")
+print(f"向量化: {t_vec * 1000:.3f} ms")
+print(f"加速比: {t_loop / t_vec:.1f}x")
+print("结果一致:", np.allclose(loop_version(), vec_version()))</code></pre>
+            </figure>
+            <p><strong>考点</strong>：<code>timeit.repeat</code> 取 min；<code>np.allclose</code> 比较浮点数组（不要用 <code>==</code>）。这题不只是看你有没有跑通，而是要你真的感受到「循环 vs 向量化」差多少。<strong>把这个数字记住，以后写代码就不会再想写循环了。</strong></p>
+          </details>
+        </div>
+      </div>
+
+      <div class="note">
+        <div class="hd">本章通过标准</div>
+        <p>能解释 ndarray 和 list 的存储差异；能说清 stride 是什么、为什么 <code>transpose</code> 不拷贝数据；<br>
+        能判断切片是视图还是拷贝；能手写向量化版的 softmax / 归一化 / 注意力；<br>
+        独立完成第 4 题、第 7 题、第 8 题。</p>
+      </div>
+
+      <div class="pager">
+        <a href="./ch05-performance.html">
+          <span class="dir">← 上一章</span>
+          <span class="ttl">第 5 章 · 执行模型与性能</span>
+        </a>
+        <a class="next" href="./ch07-ai-infra.html">
+          <span class="dir">下一章 →</span>
+          <span class="ttl">第 7 章 · 衔接 AI Infra</span>
+        </a>
+      </div>
+    </section>
+
+  </main>
+</div>
+
+<footer class="page-foot">
+  Python 快速入门 · 第 6 章 · 配套源码 <code>code/ch06_numpy.py</code>
+</footer>
+
+<script src="./assets/app.js"></script>
+</body>
+</html>

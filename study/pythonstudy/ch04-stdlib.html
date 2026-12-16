@@ -1,0 +1,1043 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>第 4 章 · 工程化</title>
+<link rel="stylesheet" href="./assets/style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="brand" href="./index.html"><span class="dot"></span>Python 快速入门</a>
+    <nav class="topnav">
+      <a href="./index.html">首页</a>
+      <a href="./ch01-basics.html">1 基础</a>
+      <a href="./ch02-data.html">2 容器</a>
+      <a href="./ch03-oop.html">3 对象</a>
+      <a href="./ch04-stdlib.html" class="on">4 工程</a>
+      <a href="./ch05-performance.html">5 性能</a>
+      <a href="./ch06-numpy.html">6 NumPy</a>
+      <a href="./ch07-ai-infra.html">7 AI Infra</a>
+    </nav>
+  </div>
+</header>
+
+<div class="hero">
+  <div class="kicker">Chapter 04</div>
+  <h1>工程化：<span class="grad">从"能跑的脚本"到"能维护的项目"</span></h1>
+  <p class="lede">
+    100 行的脚本可以随便写，但 AI Infra 的项目动辄几十个模块、上千行配置。这一章讲正式工程必须掌握的套路：
+    模块与包、<code>__main__</code> 入口、<code>pathlib</code>、<code>json</code>、<code>collections</code>、<code>itertools</code>、
+    <code>functools</code>、类型注解、<code>logging</code>、<code>argparse</code>、以及一个标准的项目目录怎么摆。
+  </p>
+  <div class="meta-line">
+    <span>· 预计用时 3 小时</span>
+    <span>· 练习 9 题</span>
+    <span>· 配套源码 code/ch04_stdlib.py</span>
+  </div>
+</div>
+
+<div class="layout">
+
+  <aside class="toc">
+    <div class="toc-title">本章目录</div>
+    <a href="#s1">4.1 模块与导入机制</a>
+    <a href="#s2">4.2 包与 __init__.py</a>
+    <a href="#s3">4.3 __main__ 与命令行入口</a>
+    <a href="#s4">4.4 装饰器与 functools</a>
+    <a href="#s5">4.5 类型注解 typing</a>
+    <a href="#s6">4.6 pathlib 与 json</a>
+    <a href="#s7">4.7 collections 与 itertools</a>
+    <a href="#s8">4.8 logging 与 argparse</a>
+    <a href="#s9">4.9 项目结构与 best practice</a>
+    <a href="#ex">4.10 练习（9 题）</a>
+  </aside>
+
+  <main>
+
+    <section id="s1">
+      <h2><span class="sec-num">4.1</span>模块与导入机制</h2>
+
+      <p>一个 <code>.py</code> 文件就是一个<strong>模块</strong>。文件名（去掉 .py）就是模块名。</p>
+
+      <figure class="code">
+        <figcaption><span class="code-file">math_utils.py</span><span class="tag">被导入的模块</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>"""简单的统计工具。"""
+
+PI = 3.14159
+
+def mean(nums):
+    return sum(nums) / len(nums)
+
+def dot(a, b):
+    return sum(x * y for x, y in zip(a, b))</code></pre>
+      </figure>
+
+      <figure class="code">
+        <figcaption><span class="code-file">use_utils.py</span><span class="tag">导入方</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code># 方式一：导入整个模块（推荐，命名空间清晰）
+import math_utils
+print(math_utils.mean([1, 2, 3]))
+
+# 方式二：导入指定名字
+from math_utils import mean, dot
+print(dot([1, 2], [3, 4]))
+
+# 方式三：起别名（长名字常用）
+import math_utils as mu
+print(mu.PI)
+
+# 方式四：通配导入（不推荐，污染命名空间，不知道什么进来了）
+# from math_utils import *</code></pre>
+      </figure>
+
+      <div class="tip">
+        <div class="hd">import 的过程</div>
+        <p>Python 找模块的顺序：① 当前目录 ② <code>sys.path</code> 里的路径（包含标准库、site-packages）③ 内置模块。<br>
+        <code>import foo</code> 会把 <code>foo</code> 执行一遍（顶层代码会跑，所以模块里别写副作用代码），然后缓存到 <code>sys.modules</code>，之后再 import 不会重复执行。</p>
+      </div>
+
+      <div class="warn">
+        <div class="hd">别用标准库名字当文件名</div>
+        <p>如果你把文件叫 <code>json.py</code>、<code>typing.py</code>、<code>random.py</code>，当前目录优先，<strong>会把标准库顶掉</strong>——然后 <code>import json</code> 会导入你自己那个，报错看得你怀疑人生。<br>
+        这就是为什么项目里 <code>utils.py</code> 常见但 <code>json.py</code> 见不到。</p>
+      </div>
+    </section>
+
+    <section id="s2">
+      <h2><span class="sec-num">4.2</span>包与 <code>__init__.py</code></h2>
+
+      <p>「包」就是<strong>带 <code>__init__.py</code> 的目录</strong>，把多个模块组织在一起。目录层级对应模块路径。</p>
+
+      <pre class="diagram">  myproject/
+   ├── mypkg/                 <span class="dim">← 包</span>
+   │   ├── __init__.py        <span class="hl">包的初始化文件（可以为空）</span>
+   │   ├── data/
+   │   │   ├── __init__.py
+   │   │   └── loader.py      <span class="dim">→ import mypkg.data.loader</span>
+   │   └── model.py           <span class="dim">→ import mypkg.model</span>
+   ├── main.py                <span class="dim">→ 入口脚本</span>
+   └── requirements.txt</pre>
+
+      <figure class="code">
+        <figcaption><span class="code-file">mypkg/__init__.py</span><span class="tag">导出公开接口</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code># 包的 __init__.py 里可以写：对外暴露哪些名字
+from .model import Tensor          # 相对导入
+from .data.loader import DataLoader
+
+__all__ = ["Tensor", "DataLoader"]   # 控制 from mypkg import * 的范围</code></pre>
+      </figure>
+
+      <figure class="code">
+        <figcaption><span class="code-file">相对导入</span><span class="tag">在包内部用</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code># 在 mypkg/data/loader.py 里
+from . import something        # 从当前包（data）导入
+from ..model import Tensor     # 从上一级包（mypkg）导入
+
+# 注意：相对导入只能在"作为包的一部分被导入"时用
+# 直接 python mypkg/data/loader.py 运行会报 ImportError:
+# attempted relative import with no known parent package</code></pre>
+      </figure>
+
+      <div class="note">
+        <div class="hd">为什么要记这个报错</div>
+        <p>「attempted relative import with no known parent package」是新手跑包内模块最常遇到的坑。正确运行方式是<strong>从项目根目录</strong>运行：<code>python -m mypkg.data.loader</code>，而不是 <code>cd mypkg/data &amp;&amp; python loader.py</code>。</p>
+      </div>
+    </section>
+
+    <section id="s3">
+      <h2><span class="sec-num">4.3</span><code>__main__</code> 与命令行入口</h2>
+
+      <p>每个模块都有 <code>__name__</code>：直接运行时它等于 <code>"__main__"</code>；被 import 时等于模块名。</p>
+
+      <figure class="code">
+        <figcaption><span class="code-file">main_guard.py</span><span class="tag">可运行</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>def main():
+    print("程序开始跑")
+    print("当前模块名:", __name__)
+
+if __name__ == "__main__":
+    main()</code></pre>
+      </figure>
+
+      <p>直接 <code>python main_guard.py</code> 会执行 <code>main()</code>；但别人 <code>import main_guard</code> 时不会自动跑——这就是「入口守卫」（main guard）。<strong>所有正式模块都应该这样写</strong>，避免 import 时产生副作用。</p>
+
+      <h3>argparse：解析命令行参数</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">cli.py</span><span class="tag">可运行</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>import argparse
+
+def build_parser():
+    p = argparse.ArgumentParser(description="一个演示用的启动脚本")
+    p.add_argument("--model", default="qwen2.5-1.5b", help="模型名称")
+    p.add_argument("--max-len", type=int, default=2048, help="最大长度")
+    p.add_argument("--gpu-util", type=float, default=0.85)
+    p.add_argument("-v", "--verbose", action="store_true", help="详细日志")
+    p.add_argument("pos_arg", nargs="?", default="default", help="位置参数（可选）")
+    return p
+
+if __name__ == "__main__":
+    args = build_parser().parse_args()
+    print("model   =", args.model)
+    print("max_len =", args.max_len)
+    print("gpu_util=", args.gpu_util)
+    print("verbose =", args.verbose)
+    print("pos_arg =", args.pos_arg)</code></pre>
+      </figure>
+
+      <figure class="code">
+        <figcaption><span class="code-file">PowerShell</span><span class="tag">测试</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>python cli.py --model llama3 --max-len 4096 -v hello
+python cli.py --help</code></pre>
+      </figure>
+
+      <div class="output">model   = llama3
+max_len = 4096
+gpu_util= 0.85
+verbose = True
+pos_arg = hello</div>
+
+      <p>argparse 会自动生成 <code>--help</code> 文档、做类型转换、参数缺省值。它也是 <code>vllm serve --model ... --max-model-len ...</code> 背后的基础（vLLM 用了一个更强大的封装 <code>FlexibleArgumentParser</code>，但套路一样）。</p>
+    </section>
+
+    <section id="s4">
+      <h2><span class="sec-num">4.4</span>装饰器与 functools</h2>
+
+      <p>装饰器是「接收函数、返回新函数」的高阶函数，用 <code>@</code> 语法糖调用。写 Flask/FastAPI 路由、<code>@lru_cache</code>、<code>@torch.no_grad()</code>、<code>@property</code> 都是它。</p>
+
+      <figure class="code">
+        <figcaption><span class="code-file">decorator_demo.py</span><span class="tag">可运行</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>import functools
+import time
+
+# 最基础的装饰器：记录调用
+def log_calls(func):
+    @functools.wraps(func)              # 保留原函数的名字和文档
+    def wrapper(*args, **kwargs):
+        print(f"调用 {func.__name__}({args}, {kwargs})")
+        result = func(*args, **kwargs)
+        print(f"  -&gt; 返回 {result}")
+        return result
+    return wrapper
+
+@log_calls
+def add(a, b):
+    """两数相加"""
+    return a + b
+
+add(1, 2)
+print("函数名还是:", add.__name__)       # add（没有 wraps 的话会变成 wrapper）
+print("文档还在:", add.__doc__)
+
+# 带参数的装饰器：计时
+def timed(func):
+    @functools.wraps(func)
+    def wrapper(*args, **kwargs):
+        start = time.perf_counter()
+        result = func(*args, **kwargs)
+        print(f"{func.__name__} 用时 {(time.perf_counter() - start) * 1000:.3f} ms")
+        return result
+    return wrapper
+
+@timed
+def slow_sum(n):
+    return sum(i * i for i in range(n))
+
+slow_sum(500000)
+
+# 带参数的装饰器工厂
+def repeat(times):
+    def decorator(func):
+        @functools.wraps(func)
+        def wrapper(*args, **kwargs):
+            for _ in range(times):
+                result = func(*args, **kwargs)
+            return result
+        return wrapper
+    return decorator
+
+@repeat(3)
+def say():
+    return "hi"
+
+print(say())
+
+# 标准库的 functools.lru_cache：一行实现记忆化
+@functools.lru_cache(maxsize=None)
+def fib(n):
+    return n if n &lt; 2 else fib(n - 1) + fib(n - 2)
+
+print("fib(60) =", fib(60))
+print("缓存信息:", fib.cache_info())</code></pre>
+      </figure>
+
+      <div class="output">调用 add((1, 2), {})
+  -&gt; 返回 3
+函数名还是: add
+文档还在: 两数相加
+slow_sum 用时 ... ms
+hi
+fib(60) = 1548008755920
+缓存信息: CacheInfo(hits=58, misses=61, maxsize=None, currsize=61)</div>
+
+      <div class="warn">
+        <div class="hd">装饰器三大要点</div>
+        <ol>
+          <li><strong>一定加 <code>@functools.wraps(func)</code></strong>，否则函数名、文档、签名都丢了，调试和日志会很难看。</li>
+          <li>「带参数的装饰器」是三层函数：参数层 → 装饰器层 → wrapper 层。</li>
+          <li><code>@lru_cache</code> 只能用在<strong>参数可哈希</strong>的函数上（list 不行）；缓存无限增长会吃内存，正式代码要给 <code>maxsize</code>。</li>
+        </ol>
+      </div>
+    </section>
+
+    <section id="s5">
+      <h2><span class="sec-num">4.5</span>类型注解 typing</h2>
+
+      <p>Python 是动态类型，但可以加<strong>类型注解</strong>：给人和工具（IDE、mypy）看的，运行时不强制检查。大项目几乎都会加。</p>
+
+      <figure class="code">
+        <figcaption><span class="code-file">typing_demo.py</span><span class="tag">可运行</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>from typing import Optional, Union, Callable, Iterable, Any
+
+# 基础注解
+def add(a: int, b: int) -&gt; int:
+    return a + b
+
+# 容器元素类型（3.9+ 可以直接用小写 list[int]）
+def mean(nums: list[float]) -&gt; float:
+    return sum(nums) / len(nums)
+
+# 可能为 None：Optional[int] 等价 int | None
+def maybe_get(d: dict[str, int], k: str) -&gt; Optional[int]:
+    return d.get(k)
+
+# 联合类型（3.10+ 可以写 int | str）
+def parse_id(x: Union[int, str]) -&gt; int:
+    return int(x)
+
+# 函数类型
+def apply(fn: Callable[[int], int], x: int) -&gt; int:
+    return fn(x)
+
+# 任意可迭代对象
+def total(items: Iterable[int]) -&gt; int:
+    return sum(items)
+
+# 自定义类型别名
+Vector = list[float]
+
+def dot(a: Vector, b: Vector) -&gt; float:
+    return sum(x * y for x, y in zip(a, b))
+
+# 类里写类型（dataclass 尤其有用）
+from dataclasses import dataclass
+
+@dataclass
+class Request:
+    prompt: str
+    max_tokens: int = 128
+    temperature: float = 0.7
+
+print(apply(lambda x: x * 2, 21))
+print(parse_id("42"))
+print(dot([1.0, 2.0], [3.0, 4.0]))
+print(Request("hello"))</code></pre>
+      </figure>
+
+      <div class="output">42
+42
+11.0
+Request(prompt='hello', max_tokens=128, temperature=0.7)</div>
+
+      <div class="tip">
+        <div class="hd">注解不是强制的，但好处很大</div>
+        <p>① IDE 能自动补全、查错；② 读代码的人一眼知道参数类型；③ 可以接 <code>mypy</code>/<code>pyright</code> 做静态检查；④ FastAPI/Pydantic 直接用注解做请求校验。<strong>AI 项目里函数签名基本都带注解。</strong></p>
+      </div>
+    </section>
+
+    <section id="s6">
+      <h2><span class="sec-num">4.6</span>pathlib 与 json</h2>
+
+      <h3>pathlib：操作路径别再拼字符串</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">pathlib_demo.py</span><span class="tag">可运行</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>from pathlib import Path
+
+# 当前目录、家目录
+cwd = Path.cwd()
+print("当前目录:", cwd)
+
+# 拼接路径：用 / 运算符，自动处理分隔符（跨平台）
+data_dir = cwd / "data" / "train.txt"
+print("路径:", data_dir)
+print("文件名:", data_dir.name)      # train.txt
+print("后缀:", data_dir.suffix)      # .txt
+print("父目录:", data_dir.parent)
+
+# 判断和创建
+print("存在吗:", data_dir.exists())
+# data_dir.parent.mkdir(parents=True, exist_ok=True)
+
+# 读 / 写 文本（内置，不用手动 open/close）
+tmp = cwd / "_pathlib_demo.tmp"
+tmp.write_text("hello\n世界\n", encoding="utf-8")
+print("读到:", tmp.read_text(encoding="utf-8").splitlines())
+
+# 遍历目录下的文件
+for p in sorted(cwd.glob("*.py")):
+    print("  py 文件:", p.name)
+
+tmp.unlink()      # 删除文件（等价于 os.remove）</code></pre>
+      </figure>
+
+      <div class="output">当前目录: G:\beliveOnly\infra\study\pythonstudy\code
+路径: G:\beliveOnly\infra\study\pythonstudy\code\data\train.txt
+文件名: train.txt
+后缀: .txt
+父目录: G:\beliveOnly\infra\study\pythonstudy\code\data
+存在吗: False
+读到: ['hello', '世界']</div>
+
+      <h3>json：和文件/接口交换数据</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">json_demo.py</span><span class="tag">可运行</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>import json
+
+data = {
+    "model": "qwen2.5-1.5b",
+    "max_len": 2048,
+    "eager": True,
+    "tags": ["lora", "eval"],
+    "meta": None,
+}
+
+# dict -&gt; JSON 字符串
+s = json.dumps(data, ensure_ascii=False)      # 中文不转义
+print(s)
+# 带缩进，便于人读
+print(json.dumps(data, indent=2, ensure_ascii=False))
+
+# JSON 字符串 -&gt; dict
+obj = json.loads(s)
+print(obj["model"], obj["tags"])
+
+# 读写文件
+from pathlib import Path
+p = Path("_json_demo.json")
+p.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+loaded = json.loads(p.read_text(encoding="utf-8"))
+print("从文件读回:", loaded["max_len"])
+p.unlink()</code></pre>
+      </figure>
+
+      <div class="warn">
+        <div class="hd">AI 项目里最容易踩的 json 坑</div>
+        <p>① <code>json.dumps</code> 不能序列化 <code>Path</code>、<code>set</code>、<code>datetime</code>、NumPy 的 <code>int64</code>/<code>float32</code> —— 要么转成 <code>int/float/str</code>，要么自定义 <code>default=</code> 序列化函数。<br>
+        ② 中文默认会变成 <code>\u4e2d\u6587</code>，要加 <code>ensure_ascii=False</code>。</p>
+      </div>
+    </section>
+
+    <section id="s7">
+      <h2><span class="sec-num">4.7</span>collections 与 itertools</h2>
+
+      <h3>collections：四个高频容器</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">collections_demo.py</span><span class="tag">可运行</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>from collections import Counter, defaultdict, namedtuple, deque
+
+# ① Counter：计数
+c = Counter("abracadabra")
+print(c.most_common(3))            # 出现最多的 3 个
+print(c["a"], c["z"])             # 3 0（不存在的返回 0，不会报错）
+
+# ② defaultdict：分组不用先判 key 存在
+groups = defaultdict(list)
+for word in ["apple", "avocado", "banana", "blueberry"]:
+    groups[word[0]].append(word)
+print(dict(groups))
+
+counts = defaultdict(int)
+for ch in "hello":
+    counts[ch] += 1
+print(dict(counts))
+
+# ③ namedtuple：带字段名的 tuple
+Point = namedtuple("Point", ["x", "y"])
+p = Point(3, 4)
+print(p.x, p.y, p[0], p)
+
+# ④ deque：双端队列，两端 O(1)
+dq = deque([1, 2, 3], maxlen=3)   # maxlen 满了自动挤掉最老的
+dq.append(4)
+print(dq)                          # deque([2, 3, 4], maxlen=3)
+dq.appendleft(0)
+print(dq)</code></pre>
+      </figure>
+
+      <div class="output">[('a', 5), ('b', 2), ('r', 2)]
+3 0
+{'a': ['apple', 'avocado'], 'b': ['banana', 'blueberry']}
+{'h': 1, 'e': 1, 'l': 2, 'o': 1}
+3 4 3 Point(x=3, y=4)
+deque([2, 3, 4], maxlen=3)
+deque([0, 2, 3], maxlen=3)</div>
+
+      <h3>itertools：优雅地处理迭代</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">itertools_demo.py</span><span class="tag">可运行</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>import itertools
+
+# 无限计数器（配合 break/takewhile 用）
+for i in itertools.count(10, step=5):
+    if i &gt; 25:
+        break
+    print(i, end=" ")
+print()                                       # 10 15 20 25
+
+# 笛卡尔积：所有组合
+print(list(itertools.product([1, 2], ["a", "b"])))
+# [(1,'a'), (1,'b'), (2,'a'), (2,'b')]
+
+# 排列 / 组合
+print(list(itertools.permutations([1, 2, 3], 2)))
+print(list(itertools.combinations([1, 2, 3], 2)))
+
+# 链式拼接
+print(list(itertools.chain([1, 2], [3, 4], [5])))
+
+# 分组（必须先用 key 排序）
+data = [("a", 1), ("a", 2), ("b", 3), ("b", 4)]
+for key, group in itertools.groupby(data, key=lambda t: t[0]):
+    print(key, list(group))
+
+# islice：切片迭代器
+print(list(itertools.islice(itertools.count(), 5)))   # [0, 1, 2, 3, 4]</code></pre>
+      </figure>
+
+      <div class="output">10 15 20 25 
+[(1, 'a'), (1, 'b'), (2, 'a'), (2, 'b')]
+[(1, 2), (1, 3), (2, 1), (2, 3), (3, 1), (3, 2)]
+[(1, 2), (1, 3), (2, 3)]
+[1, 2, 3, 4, 5]
+a [('a', 1), ('a', 2)]
+b [('b', 3), ('b', 4)]
+[0, 1, 2, 3, 4]</div>
+
+      <p><code>itertools</code> 的价值是「全程惰性」：组合爆炸的场景（比如 100 选 3 的所有组合）不会一次性生成到内存里，逐项消费即可。</p>
+    </section>
+
+    <section id="s8">
+      <h2><span class="sec-num">4.8</span>logging 与 argparse 配合</h2>
+
+      <p><code>print</code> 是给调试用的，正式项目一律用 <code>logging</code>：能分级、能输出到文件、能带时间戳、能按级别开关。</p>
+
+      <figure class="code">
+        <figcaption><span class="code-file">logging_demo.py</span><span class="tag">可运行</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>import logging
+
+# 配置：输出到控制台 + 文件
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+    datefmt="%H:%M:%S",
+)
+
+logger = logging.getLogger(__name__)      # 用模块名当 logger 名，方便定位
+
+logger.debug("这条不会显示（低于 INFO）")
+logger.info("服务启动")
+logger.warning("显存使用率偏高")
+logger.error("请求处理失败")
+try:
+    1 / 0
+except ZeroDivisionError:
+    logger.exception("捕获异常，自动带 traceback")</code></pre>
+      </figure>
+
+      <div class="output">12:00:00 [INFO] __main__: 服务启动
+12:00:00 [WARNING] __main__: 显存使用率偏高
+12:00:00 [ERROR] __main__: 请求处理失败
+12:00:00 [ERROR] __main__: 捕获异常，自动带 traceback
+Traceback (most recent call last):
+  ...
+ZeroDivisionError: division by zero</div>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>级别</th><th>用途</th></tr></thead>
+          <tbody>
+            <tr><td><code>DEBUG</code></td><td>开发调试，详细到每一步</td></tr>
+            <tr><td><code>INFO</code></td><td>正常流程的关键节点（启动、加载完成、收到请求）</td></tr>
+            <tr><td><code>WARNING</code></td><td>不正常但还能跑（重试、降级、接近阈值）</td></tr>
+            <tr><td><code>ERROR</code></td><td>操作失败（请求报错、文件读失败）</td></tr>
+            <tr><td><code>CRITICAL</code></td><td>整个服务不可用</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="tip">
+        <div class="hd">为什么用 <code>logging.getLogger(__name__)</code></div>
+        <p>这样每条日志都会带上模块名（比如 <code>mypkg.data.loader</code>），出问题时一眼知道是哪个文件打的。只配一次 <code>basicConfig</code>（或在入口统一配置），其他模块直接 <code>getLogger</code> 即可。</p>
+      </div>
+    </section>
+
+    <section id="s9">
+      <h2><span class="sec-num">4.9</span>项目结构与 best practice</h2>
+
+      <pre class="diagram">  myproject/
+   ├── .venv/                  <span class="dim">虚拟环境（不进 git）</span>
+   ├── pyproject.toml           <span class="hl">项目元信息 + 依赖（现代标准）</span>
+   ├── requirements.txt         <span class="dim">或者用这个也能用</span>
+   ├── README.md
+   ├── src/                     <span class="dim">源码放 src 下，避免"当前目录优先"污染</span>
+   │   └── myproject/
+   │       ├── __init__.py
+   │       ├── config.py        <span class="dim">配置 dataclass</span>
+   │       ├── data.py          <span class="dim">数据加载</span>
+   │       ├── model.py         <span class="dim">模型/算子</span>
+   │       ├── server.py        <span class="dim">HTTP 服务</span>
+   │       └── cli.py           <span class="dim">命令行入口</span>
+   ├── tests/
+   │   └── test_model.py
+   └── scripts/                 <span class="dim">一次性脚本：下载数据、跑评测</span></pre>
+
+      <h3>六条工程习惯</h3>
+
+      <ol>
+        <li><strong>一个文件只做一件事</strong>：配置、数据、模型、服务分文件。超过 300 行考虑拆。</li>
+        <li><strong>配置集中且用 dataclass 表达</strong>，不要到处写魔法数字（<code>2048</code>、<code>0.85</code> 这类）。</li>
+        <li><strong>入口文件很短</strong>：<code>main()</code> 里只做「解析参数 → 组装组件 → 启动」，具体逻辑放模块。</li>
+        <li><strong>不要 <code>from x import *</code></strong>，不要用标准库名做文件名。</li>
+        <li><strong>日志代替 print</strong>，级别用对。</li>
+        <li><strong>依赖固定版本</strong>：<code>requirements.txt</code> 里写 <code>numpy==2.1.2</code>，别写 <code>numpy</code> 裸名。</li>
+      </ol>
+
+      <h3>把课堂练习变成项目</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">最小项目骨架</span><span class="tag">可直接照着建</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code># 1. 目录
+#   myapp/
+#     __init__.py
+#     config.py
+#     core.py
+#     cli.py
+
+# config.py
+from dataclasses import dataclass
+
+@dataclass
+class Config:
+    model: str = "qwen2.5-1.5b"
+    max_len: int = 2048
+
+# core.py
+from .config import Config
+
+def run(cfg: Config) -&gt; str:
+    return f"running {cfg.model} with max_len={cfg.max_len}"
+
+# cli.py
+import argparse
+from .config import Config
+from .core import run
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument("--model", default="qwen2.5-1.5b")
+    args = p.parse_args()
+    print(run(Config(model=args.model)))
+
+if __name__ == "__main__":
+    main()</code></pre>
+      </figure>
+
+      <p>运行方式：在 <code>myapp</code> 的上一级目录执行 <code>python -m myapp.cli --model llama3</code>。这样相对导入才生效。</p>
+    </section>
+
+    <section id="ex">
+      <h2><span class="sec-num">4.10</span>练习（9 题）</h2>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv">入门</span>第 1 题：写一个带 <code>__main__</code> 守卫的模块</div>
+        <div class="ex-body">
+          <p>写 <code>stats.py</code>，包含 <code>mean</code>、<code>variance</code>、<code>summary</code> 三个函数。要求：直接运行 <code>python stats.py</code> 时打印一组示例数据的统计结果；被 import 时静默。</p>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <figure class="code">
+              <figcaption><span class="code-file">stats.py</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>def mean(nums):
+    return sum(nums) / len(nums)
+
+def variance(nums):
+    m = mean(nums)
+    return sum((x - m) ** 2 for x in nums) / len(nums)
+
+def summary(nums):
+    return f"n={len(nums)} mean={mean(nums):.2f} var={variance(nums):.2f}"
+
+if __name__ == "__main__":
+    data = [1, 2, 3, 4, 5]
+    print(summary(data))</code></pre>
+            </figure>
+            <p>验证：<code>python stats.py</code> 打印结果；<code>python -c "import stats; print('imported')"</code> 只打印 imported。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv">入门</span>第 2 题：pathlib 遍历与统计</div>
+        <div class="ex-body">
+          <p>用 pathlib 遍历某个目录下所有 <code>.py</code> 文件，统计总行数，输出文件名和行数。</p>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <figure class="code">
+              <figcaption><span class="code-file">ex02.py</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>from pathlib import Path
+
+root = Path(".")
+total = 0
+for p in sorted(root.glob("*.py")):
+    lines = len(p.read_text(encoding="utf-8").splitlines())
+    total += lines
+    print(f"{p.name:24} {lines:4} 行")
+print("总计:", total, "行")</code></pre>
+            </figure>
+            <p><strong>考点</strong>：<code>Path.glob</code> 模式匹配；<code>read_text</code> 自带编码参数；用 <code>f"{name:24}"</code> 对齐输出。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv">入门</span>第 3 题：Counter 与 defaultdict</div>
+        <div class="ex-body">
+          <p>给一个单词列表，用 <code>Counter</code> 输出出现次数最多的 2 个词；再用 <code>defaultdict(list)</code> 按首字母分组。</p>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <figure class="code">
+              <figcaption><span class="code-file">ex03.py</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>from collections import Counter, defaultdict
+
+words = ["apple", "ant", "bat", "banana", "berry", "cat", "apple"]
+
+c = Counter(words)
+print(c.most_common(2))
+
+groups = defaultdict(list)
+for w in words:
+    groups[w[0]].append(w)
+print(dict(groups))</code></pre>
+            </figure>
+            <p><strong>考点</strong>：<code>most_common(n)</code> 是优化过的 TopK；<code>defaultdict(list)</code> 省掉 <code>setdefault</code> 的样板。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv mid">中等</span>第 4 题：装饰器统计函数被调用的次数</div>
+        <div class="ex-body">
+          <p>写一个装饰器 <code>@count_calls</code>，让被装饰的函数每次调用后打印累计调用次数。要求用 <code>functools.wraps</code>，并且保留返回值。</p>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <figure class="code">
+              <figcaption><span class="code-file">ex04.py</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>import functools
+
+def count_calls(func):
+    count = 0
+
+    @functools.wraps(func)
+    def wrapper(*args, **kwargs):
+        nonlocal count
+        count += 1
+        print(f"{func.__name__} 第 {count} 次调用")
+        return func(*args, **kwargs)
+
+    wrapper.count = lambda: count     # 也可以挂一个查询方法
+    return wrapper
+
+@count_calls
+def add(a, b):
+    return a + b
+
+print(add(1, 2))
+print(add(3, 4))
+print("总次数:", add.count())</code></pre>
+            </figure>
+            <p><strong>考点</strong>：闭包 + <code>nonlocal</code> 保存状态；<code>wrapper.count</code> 给函数挂属性是常见技巧（<code>lru_cache</code> 也有 <code>cache_info</code>）。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv mid">中等</span>第 5 题：用 argparse 写配置加载器</div>
+        <div class="ex-body">
+          <p>写一个命令行脚本：<code>--config path.json</code> 读 JSON 配置；再用命令行参数 <code>--model</code> 覆盖 JSON 里的 model；没传就用默认值。最后打印合并后的配置。</p>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <figure class="code">
+              <figcaption><span class="code-file">ex05.py</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>import argparse
+import json
+from pathlib import Path
+
+def load_config(path, overrides):
+    cfg = {"model": "qwen2.5-1.5b", "max_len": 2048}
+    if path and Path(path).exists():
+        cfg.update(json.loads(Path(path).read_text(encoding="utf-8")))
+    for k, v in overrides.items():
+        if v is not None:
+            cfg[k] = v        # 命令行覆盖文件
+    return cfg
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument("--config", default=None)
+    p.add_argument("--model", default=None)
+    p.add_argument("--max-len", type=int, default=None)
+    args = p.parse_args()
+
+    cfg = load_config(args.config, {"model": args.model, "max_len": args.max_len})
+    print(json.dumps(cfg, ensure_ascii=False, indent=2))
+
+if __name__ == "__main__":
+    main()</code></pre>
+            </figure>
+            <p><strong>考点</strong>：优先级「命令行 &gt; 文件 &gt; 默认值」是配置系统的通用设计。注意 <code>default=None</code> 用来区分「没传」和「传了默认值」。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv mid">中等</span>第 6 题：合理使用 logging</div>
+        <div class="ex-body">
+          <p>写一个函数 <code>load_dataset(path)</code>：文件不存在用 <code>logger.warning</code> 记录并返回空列表；读成功用 <code>logger.info</code> 记录条数；解析某行失败用 <code>logger.error</code> 记录行号并跳过。最后在 <code>main</code> 配置日志格式。</p>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <figure class="code">
+              <figcaption><span class="code-file">ex06.py</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>import logging
+from pathlib import Path
+
+logger = logging.getLogger(__name__)
+
+def load_dataset(path):
+    p = Path(path)
+    if not p.exists():
+        logger.warning("文件不存在: %s，返回空列表", path)
+        return []
+
+    rows = []
+    for lineno, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1):
+        try:
+            rows.append(int(line))
+        except ValueError:
+            logger.error("第 %d 行解析失败: %r", lineno, line)
+    logger.info("加载完成，共 %d 条", len(rows))
+    return rows
+
+if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO,
+                        format="%(levelname)s:%(name)s:%(message)s")
+    print(load_dataset("does_not_exist.txt"))
+    Path("_demo.txt").write_text("1\n2\nbad\n4\n", encoding="utf-8")
+    print(load_dataset("_demo.txt"))
+    Path("_demo.txt").unlink()</code></pre>
+            </figure>
+            <p><strong>考点</strong>：logging 推荐用 <code>%s</code> 占位而不是 f-string（延迟格式化，级别不够时不算）；<code>logger.exception</code> 在 except 里用会自动附 traceback。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv hard">较难</span>第 7 题：手写 <code>lru_cache</code></div>
+        <div class="ex-body">
+          <p>不 import <code>functools.lru_cache</code>，用「字典 + 装饰器」自己实现一个缓存装饰器（要求：保留原函数名、支持任意参数、能打印缓存命中率）。</p>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <figure class="code">
+              <figcaption><span class="code-file">ex07.py</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>import functools
+
+def my_cache(func):
+    cache = {}
+    stats = {"hit": 0, "miss": 0}
+
+    @functools.wraps(func)
+    def wrapper(*args, **kwargs):
+        key = (args, tuple(sorted(kwargs.items())))
+        try:
+            if key in cache:
+                stats["hit"] += 1
+                return cache[key]
+        except TypeError:
+            raise TypeError("参数必须可哈希")
+
+        stats["miss"] += 1
+        result = func(*args, **kwargs)
+        cache[key] = result
+        return result
+
+    wrapper.stats = lambda: dict(stats)
+    return wrapper
+
+@my_cache
+def fib(n):
+    return n if n &lt; 2 else fib(n - 1) + fib(n - 2)
+
+print(fib(30))
+print(fib.stats())</code></pre>
+            </figure>
+            <p><strong>考点</strong>：参数要变成可哈希的 key（<code>args</code> 是 tuple 可以，<code>kwargs</code> 是 dict 必须转 <code>tuple(sorted(...))</code>）。这就是 <code>lru_cache</code> 的内部（它多了淘汰策略）。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv hard">较难</span>第 8 题：拆成包</div>
+        <div class="ex-body">
+          <p>把第 3 章的 Dataset/DataLoader 练习拆成一个包：</p>
+          <pre class="diagram">  mini_loader/
+   ├── __init__.py      <span class="dim">导出 Dataset, DataLoader</span>
+   ├── dataset.py
+   ├── loader.py
+   └── cli.py           <span class="dim">python -m mini_loader.cli 运行</span></pre>
+          <p>要求 <code>__init__.py</code> 里用相对导入暴露接口，<code>cli.py</code> 用 argparse 接收 <code>--batch-size</code>。</p>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <figure class="code">
+              <figcaption><span class="code-file">mini_loader/</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code># __init__.py
+from .dataset import Dataset
+from .loader import DataLoader
+
+__all__ = ["Dataset", "DataLoader"]
+
+# dataset.py
+class Dataset:
+    def __init__(self, items):
+        self.items = list(items)
+    def __len__(self):
+        return len(self.items)
+    def __getitem__(self, i):
+        return self.items[i]
+
+# loader.py
+from .dataset import Dataset
+
+class DataLoader:
+    def __init__(self, ds: Dataset, batch_size: int = 2):
+        self.ds = ds
+        self.batch_size = batch_size
+    def __iter__(self):
+        batch = []
+        for i in range(len(self.ds)):
+            batch.append(self.ds[i])
+            if len(batch) == self.batch_size:
+                yield batch
+                batch = []
+        if batch:
+            yield batch
+
+# cli.py
+import argparse
+from . import Dataset, DataLoader
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument("--batch-size", type=int, default=3)
+    args = p.parse_args()
+    for b in DataLoader(Dataset(range(10)), args.batch_size):
+        print(b)
+
+if __name__ == "__main__":
+    main()</code></pre>
+            </figure>
+            <p>在包外运行 <code>python -m mini_loader.cli --batch-size 4</code>；在包外也能 <code>from mini_loader import DataLoader, Dataset</code>。<strong>这就是你以后写项目的基本骨架。</strong></p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv hard">较难</span>第 9 题：类型注解 + 运行时校验</div>
+        <div class="ex-body">
+          <p>写一个函数 <code>validate_request(req: dict) -&gt; None</code>：检查 <code>prompt</code> 必须是非空 str、<code>max_tokens</code> 是 1..4096 的 int、<code>temperature</code> 是 0..2 的 float。不合法抛 <code>ValueError</code> 并说明哪个字段错。给所有函数和变量写完整类型注解。</p>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <figure class="code">
+              <figcaption><span class="code-file">ex09.py</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>from typing import TypedDict
+
+class Request(TypedDict):
+    prompt: str
+    max_tokens: int
+    temperature: float
+
+def validate_request(req: dict) -&gt; None:
+    prompt = req.get("prompt")
+    if not isinstance(prompt, str) or not prompt:
+        raise ValueError("prompt 必须是非空字符串")
+
+    max_tokens = req.get("max_tokens", 128)
+    if not isinstance(max_tokens, int) or not (1 &lt;= max_tokens &lt;= 4096):
+        raise ValueError(f"max_tokens 必须在 1..4096，收到 {max_tokens!r}")
+
+    temp = req.get("temperature", 0.7)
+    if not isinstance(temp, (int, float)) or not (0.0 &lt;= temp &lt;= 2.0):
+        raise ValueError(f"temperature 必须在 0..2，收到 {temp!r}")
+
+good: Request = {"prompt": "hi", "max_tokens": 128, "temperature": 0.7}
+validate_request(good)
+print("合法")
+
+for bad in [
+    {"prompt": "", "max_tokens": 128},
+    {"prompt": "hi", "max_tokens": 99999},
+    {"prompt": "hi", "max_tokens": 10, "temperature": -1},
+]:
+    try:
+        validate_request(bad)
+    except ValueError as e:
+        print("拦截:", e)</code></pre>
+            </figure>
+            <p><strong>考点</strong>：<code>TypedDict</code> 描述字典结构；<code>isinstance</code> 做运行时校验（注意 bool 是 int 子类，若要严格拒绝 True 要额外判断 <code>type(x) is int</code>）。真实的 FastAPI/Pydantic 就是用注解自动生成这类校验。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="note">
+        <div class="hd">本章通过标准</div>
+        <p>能解释 <code>if __name__ == "__main__"</code> 的作用；知道相对导入什么时候会报错；<br>
+        能写一个带参数的装饰器；会用 <code>pathlib</code>、<code>json</code>、<code>collections</code>、<code>logging</code>、<code>argparse</code>；<br>
+        独立完成第 7 题和第 8 题。</p>
+      </div>
+
+      <div class="pager">
+        <a href="./ch03-oop.html">
+          <span class="dir">← 上一章</span>
+          <span class="ttl">第 3 章 · 类与对象</span>
+        </a>
+        <a class="next" href="./ch05-performance.html">
+          <span class="dir">下一章 →</span>
+          <span class="ttl">第 5 章 · 执行模型与性能</span>
+        </a>
+      </div>
+    </section>
+
+  </main>
+</div>
+
+<footer class="page-foot">
+  Python 快速入门 · 第 4 章 · 配套源码 <code>code/ch04_stdlib.py</code>
+</footer>
+
+<script src="./assets/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,1117 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>第 1 章 · 语言基础</title>
+<link rel="stylesheet" href="./assets/style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="brand" href="./index.html"><span class="dot"></span>Python 快速入门</a>
+    <nav class="topnav">
+      <a href="./index.html">首页</a>
+      <a href="./ch01-basics.html" class="on">1 基础</a>
+      <a href="./ch02-data.html">2 容器</a>
+      <a href="./ch03-oop.html">3 对象</a>
+      <a href="./ch04-stdlib.html">4 工程</a>
+      <a href="./ch05-performance.html">5 性能</a>
+      <a href="./ch06-numpy.html">6 NumPy</a>
+      <a href="./ch07-ai-infra.html">7 AI Infra</a>
+    </nav>
+  </div>
+</header>
+
+<div class="hero">
+  <div class="kicker">Chapter 01</div>
+  <h1>语言基础：<span class="grad">先搞清"变量是名字"</span></h1>
+  <p class="lede">
+    Python 的语法 1 小时能看完，但很多人写了半年还在踩同一个坑：<code>a = b</code> 之后改 b 为什么影响了 a？
+    为什么 <code>def f(x=[])</code> 会越用越脏？这一章的核心就是把<strong>对象模型</strong>钉死——
+    搞清楚「变量是贴在对象上的标签，不是装东西的盒子」，后面 6 章都会顺理成章。
+  </p>
+  <div class="meta-line">
+    <span>· 预计用时 2.5 小时</span>
+    <span>· 练习 9 题</span>
+    <span>· 配套源码 code/ch01_basics.py</span>
+  </div>
+</div>
+
+<div class="layout">
+
+  <aside class="toc">
+    <div class="toc-title">本章目录</div>
+    <a href="#s1">1.1 第一个程序与 REPL</a>
+    <a href="#s2">1.2 对象模型：变量是名字</a>
+    <a href="#s3">1.3 数字与运算符</a>
+    <a href="#s4">1.4 字符串与 f-string</a>
+    <a href="#s5">1.5 None 与真值</a>
+    <a href="#s6">1.6 条件与循环</a>
+    <a href="#s7">1.7 函数与参数</a>
+    <a href="#s8">1.8 作用域 LEGB</a>
+    <a href="#ex">1.9 练习（9 题）</a>
+  </aside>
+
+  <main>
+
+    <section id="s1">
+      <h2><span class="sec-num">1.1</span>第一个程序与 REPL</h2>
+
+      <p>新建 <code>hello.py</code>：</p>
+
+      <figure class="code">
+        <figcaption><span class="code-file">hello.py</span><span class="tag">可运行</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code># 井号开头是注释，一直到行尾
+print("Hello, Python")          # print 是内置函数，不用 import
+
+name = "world"
+print(f"Hello, {name}!")         # f-string：{} 里直接写表达式</code></pre>
+      </figure>
+
+      <figure class="code">
+        <figcaption><span class="code-file">PowerShell</span><span class="tag">运行</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>python hello.py</code></pre>
+      </figure>
+
+      <div class="output">Hello, Python
+Hello, world!</div>
+
+      <h3>REPL：最好的草稿纸</h3>
+
+      <p>直接敲 <code>python</code> 回车会进入交互模式（提示符 <code>&gt;&gt;&gt;</code>），写一行执行一行。学 Python 一定要多用 REPL 做实验：</p>
+
+      <div class="output">&gt;&gt;&gt; 1 + 2
+3
+&gt;&gt;&gt; "abc".upper()
+'ABC'
+&gt;&gt;&gt; len([1, 2, 3])
+3
+&gt;&gt;&gt; exit()</div>
+
+      <p>连行号都不需要——Python 用<strong>缩进</strong>表示代码块，不用花括号。这是它和 C++ 最直观的差别，也是必须守的规矩：<strong>统一用 4 个空格，不要混 Tab</strong>。</p>
+    </section>
+
+    <section id="s2">
+      <h2><span class="sec-num">1.2</span>对象模型：变量是名字，不是盒子</h2>
+
+      <p>这是全章最重要的一节。C++ 里 <code>int a = 5</code> 是「在栈上开个 4 字节的盒子，把 5 放进去」；Python 里 <code>a = 5</code> 是「<strong>造一个值为 5 的对象，然后把名字 a 贴到它上面</strong>」。</p>
+
+      <pre class="diagram"><span class="hl">C++ 的心智模型</span>            <span class="hl">Python 的心智模型</span>
+
+  a ┌─────┐                 a ──┐
+    │  5  │                    ├──▶  ┌──────────────┐
+    └─────┘                    │     │ 对象 int 5    │
+  b ┌─────┐                 b ──┘     │ id=0x7f...   │
+    │  5  │                          └──────────────┘
+    └─────┘
+  每个变量一个盒子，           <span class="hl">多个名字可以指向同一个对象</span>
+  赋值是复制值                赋值是"重新绑定名字"</pre>
+
+      <h3>用 <code>id()</code> 和 <code>is</code> 验证</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">object_model.py</span><span class="tag">可运行</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>a = [1, 2, 3]
+b = a                 # 不是拷贝！b 只是 a 指向的同一个对象的另一个名字
+
+print("a 和 b 是同一个对象:", a is b)      # True
+print("a 的 id:", id(a), " b 的 id:", id(b))  # 两个 id 相同
+
+b.append(4)           # 通过 b 修改对象
+print("a =", a)       # [1, 2, 3, 4]   a 也“变”了
+
+# 真要拷贝，得显式拷贝
+c = a.copy()
+c.append(5)
+print("a =", a)       # [1, 2, 3, 4]   不受影响
+print("c =", c)       # [1, 2, 3, 4, 5]
+print("a is c:", a is c)   # False</code></pre>
+      </figure>
+
+      <div class="output">a 和 b 是同一个对象: True
+a 的 id: 140283221769344  b 的 id: 140283221769344
+a = [1, 2, 3, 4]
+a = [1, 2, 3, 4]
+c = [1, 2, 3, 4, 5]
+a is c: False</div>
+
+      <p>（id 的具体数字每次运行都不同，只要 <code>a</code>、<code>b</code> 的两个 id <strong>相同</strong>就说明是同一个对象。）</p>
+
+      <h3><code>is</code> 和 <code>==</code> 的区别</h3>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>运算符</th><th>比较什么</th><th>例子</th></tr></thead>
+          <tbody>
+            <tr><td><code>is</code></td><td>是不是<strong>同一个对象</strong>（比较 id）</td><td><code>a is b</code></td></tr>
+            <tr><td><code>==</code></td><td><strong>值</strong>是否相等（调用 <code>__eq__</code>）</td><td><code>a == b</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <figure class="code">
+        <figcaption><span class="code-file">is_vs_eq.py</span><span class="tag">可运行</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>a = [1, 2, 3]
+b = [1, 2, 3]
+
+print("a == b:", a == b)      # True   值相等
+print("a is b:", a is b)      # False  两个不同的列表对象
+
+x = None
+if x is None:                 # 判断 None 永远用 is
+    print("x 是 None")
+
+y = 1000
+z = 1000
+print("y is z:", y is z)      # 结果依赖实现，别依赖！</code></pre>
+      </figure>
+
+      <div class="warn">
+        <div class="hd">两条铁律</div>
+        <p><strong>① 判断 None 用 <code>is None</code></strong>，不要用 <code>== None</code>（虽然值一样，但 <code>is</code> 更快且语义明确，还能防自定义 <code>__eq__</code> 捣乱）。</p>
+        <p><strong>② 不要用 <code>is</code> 比较整数/字符串的值</strong>。小整数和短字符串的缓存行为是 CPython 实现细节，换个版本或换个值结果就变了。</p>
+      </div>
+
+      <h3>不可变类型：重新绑定而不是原地修改</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">immutable.py</span><span class="tag">可运行</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>a = 10
+b = a
+print("初始 id(a):", id(a), " id(b):", id(b))   # 一样
+
+a = a + 1        # 整数不可变：这行是造了一个新对象 11，然后把 a 重新贴上去
+print("a =", a, " b =", b)                      # a = 11  b = 10
+print("现在 id 相同吗:", id(a) == id(b))          # False
+
+s = "hello"
+t = s
+s += " world"    # 字符串不可变：s 变成新字符串对象
+print("s =", s, " t =", t)                      # s = hello world  t = hello</code></pre>
+      </figure>
+
+      <div class="output">初始 id(a): 140283...  id(b): 140283...
+a = 11  b = 10
+现在 id 相同吗: False
+s = hello world  t = hello</div>
+
+      <p>记住这个对比：<strong>不可变类型（int/float/str/tuple）</strong>「改」就是重新绑定，别的名字不受影响；<strong>可变类型（list/dict/set）</strong>「改」是原地改对象，所有指向它的名字都会看到变化。</p>
+
+      <div class="note">
+        <div class="hd">这一节和后面章节的关系</div>
+        <p>第 2 章的拷贝、第 6 章 NumPy 的「切片是视图不是拷贝」、第 7 章 PyTorch 张量 <code>.view()</code> 共享存储——全部是这一节结论的延伸。<strong>对象模型没搞懂，后面全在猜。</strong></p>
+      </div>
+    </section>
+
+    <section id="s3">
+      <h2><span class="sec-num">1.3</span>数字与运算符</h2>
+
+      <h3>三种数字类型</h3>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>类型</th><th>例子</th><th>说明</th></tr></thead>
+          <tbody>
+            <tr><td><code>int</code></td><td><code>42</code>, <code>10**50</code></td><td><strong>任意精度</strong>，不会溢出（和 C++ 完全不同）</td></tr>
+            <tr><td><code>float</code></td><td><code>3.14</code>, <code>1e-9</code></td><td>IEEE 754 双精度，有精度误差</td></tr>
+            <tr><td><code>complex</code></td><td><code>1+2j</code></td><td>复数，科学计算用</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>运算符里和 C++ 不一样的地方</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">operators.py</span><span class="tag">可运行</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>print(7 / 2)       # 3.5  真除法！和 C++ 的 7/2=3 不同
+print(7 // 2)      # 3    地板除（向负无穷取整）
+print(7 % 2)       # 1    取余
+print(-7 // 2)     # -4   注意：向下取整，不是向零取整
+print(2 ** 10)     # 1024 幂运算，不是 ^（^ 是按位异或）
+
+# int 不会溢出
+big = 10 ** 30
+print(big)                    # 1000000000000000000000000000000
+print(type(big))              # &lt;class 'int'&gt;
+
+# bool 是 int 的子类
+print(True + True)            # 2
+print(isinstance(True, int))  # True
+
+# 浮点误差
+print(0.1 + 0.2)              # 0.30000000000000004
+print(0.1 + 0.2 == 0.3)       # False
+import math
+print(math.isclose(0.1 + 0.2, 0.3))   # True</code></pre>
+      </figure>
+
+      <div class="output">3.5
+3
+1
+-4
+1024
+1000000000000000000000000000000
+&lt;class 'int'&gt;
+2
+True
+0.30000000000000004
+False
+True</div>
+
+      <div class="tip">
+        <div class="hd">Python 整数不溢出是优点还是缺点</div>
+        <p>写业务逻辑时是优点（不用操心 int64 溢出）。但在 AI 场景里要注意：<strong>NumPy 的 <code>int64</code> 会溢出</strong>（数组必须用固定宽度内存布局）。所以「参数总量、token 数」用 Python int 算没事，放进 NumPy 数组做累加时要注意 dtype。</p>
+      </div>
+
+      <h3>位运算和其他常用运算符</h3>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>写法</th><th>含义</th><th>备注</th></tr></thead>
+          <tbody>
+            <tr><td><code>a &amp; b</code> / <code>a | b</code> / <code>a ^ b</code> / <code>~a</code></td><td>按位与/或/异或/取反</td><td>和 C++ 一样</td></tr>
+            <tr><td><code>a &lt;&lt; k</code> / <code>a &gt;&gt; k</code></td><td>左移 / 右移</td><td>等价于乘/除 2<sup>k</sup></td></tr>
+            <tr><td><code>2 &lt;= x &lt; 5</code></td><td>链式比较</td><td>C++ 没有，Python 独有，等价 <code>2&lt;=x and x&lt;5</code></td></tr>
+            <tr><td><code>x if c else y</code></td><td>条件表达式</td><td>C++ 的 <code>c ? x : y</code></td></tr>
+            <tr><td><code>a += 1</code></td><td>增强赋值</td><td>对 list 是原地改，对 int 是重新绑定</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="s4">
+      <h2><span class="sec-num">1.4</span>字符串与 f-string</h2>
+
+      <p>字符串是<strong>不可变</strong>的字符序列，用单引号、双引号都行（三者等价，习惯上哪个都用）。</p>
+
+      <figure class="code">
+        <figcaption><span class="code-file">strings.py</span><span class="tag">可运行</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>s = "Hello, Python"
+t = 'single quotes'
+multi = """三引号可以
+跨行写字符串
+（也常用来写多行注释）"""
+
+print(s[0])         # 'H'    下标从 0 开始
+print(s[-1])        # 'n'    -1 是最后一个字符
+print(s[0:5])       # 'Hello'  切片，左闭右开
+print(s[7:])        # 'Python'
+print(s[::2])       # 'Hlo yhn'  步长 2
+print(s[::-1])      # 反转字符串（步长 -1）
+print(len(s))       # 13
+
+# 常用方法（都返回新字符串，不修改原串）
+print(s.upper())                # HELLO, PYTHON
+print(s.lower())                # hello, python
+print(s.replace("Python", "C++"))   # Hello, C++
+print(s.split(","))             # ['Hello', ' Python']
+print(s.strip())                # 去首尾空白
+print("python" in s.lower())    # True   子串判断
+print(s.find("Python"))         # 7      找不到返回 -1
+print("-".join(["a", "b", "c"]))   # 'a-b-c'</code></pre>
+      </figure>
+
+      <div class="output">H
+n
+Hello
+Python
+Hlo yhn
+nohtyP ,olleH
+13
+HELLO, PYTHON
+hello, python
+Hello, C++
+['Hello', ' Python']
+Hello, Python
+True
+7
+a-b-c</div>
+
+      <h3>f-string：最推荐的格式化方式</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">fstring.py</span><span class="tag">可运行</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>model = "qwen2.5-1.5b"
+max_len = 2048
+util = 0.8547
+
+# 直接在 {} 里写变量、表达式、方法调用
+print(f"model={model} max_len={max_len}")
+print(f"2 * 1024 = {2 * 1024}")
+print(f"两个长度拼一起: {len(model) + max_len}")
+
+# 格式说明符：{} : .2f 保留两位小数，:&gt;10 右对齐占 10 格
+print(f"gpu_util={util:.2f}")
+print(f"|{model:&gt;15}|")        # 右对齐
+print(f"|{model:&lt;15}|")        # 左对齐
+print(f"|{model:^15}|")        # 居中
+
+# 调试神器：变量名 = 值
+print(f"{model=} {max_len=}")
+
+# 千分位
+big = 1234567890
+print(f"{big:,}")              # 1,234,567,890
+
+# 百分比
+print(f"{util:.1%}")           # 85.5%</code></pre>
+      </figure>
+
+      <div class="output">model=qwen2.5-1.5b max_len=2048
+2 * 1024 = 2048
+两个长度拼一起: 2060
+gpu_util=0.85
+|   qwen2.5-1.5b|
+|qwen2.5-1.5b   |
+| qwen2.5-1.5b  |
+model='qwen2.5-1.5b' max_len=2048
+1,234,567,890
+85.5%</div>
+
+      <div class="warn">
+        <div class="hd">字符串拼接：别在循环里用 <code>+=</code></div>
+        <p>字符串不可变，每次 <code>s += x</code> 都会造一个新字符串。循环 10 万次是几秒级开销。正确做法：</p>
+        <figure class="code">
+          <figcaption><span class="code-file">join.py</span><span class="tag">可运行</span><button class="copy" type="button">复制</button></figcaption>
+          <pre><code># 慢
+parts = []
+for i in range(100000):
+    parts.append(str(i))
+s = "".join(parts)      # 快：一次分配，一次拷贝
+
+print(len(s))</code></pre>
+        </figure>
+      </div>
+    </section>
+
+    <section id="s5">
+      <h2><span class="sec-num">1.5</span>None 与真值判断</h2>
+
+      <p><code>None</code> 是「没有值」的单例对象，相当于 C++ 的空指针 / <code>std::optional</code> 的空状态。函数没写 <code>return</code> 时默认返回 <code>None</code>。</p>
+
+      <p>Python 的条件判断不看「是不是 bool」，看对象的<strong>真值（truthiness）</strong>：</p>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>值</th><th>真值</th></tr></thead>
+          <tbody>
+            <tr><td><code>0</code>, <code>0.0</code>, <code>0j</code></td><td>假</td></tr>
+            <tr><td><code>""</code>, <code>[]</code>, <code>{}</code>, <code>set()</code>, <code>()</code></td><td>假（空容器）</td></tr>
+            <tr><td><code>None</code>, <code>False</code></td><td>假</td></tr>
+            <tr><td>其他所有（<code>1</code>, <code>"0"</code>, <code>[0]</code>, <code>-1</code>）</td><td>真</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <figure class="code">
+        <figcaption><span class="code-file">truthiness.py</span><span class="tag">可运行</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>def check(x):
+    return "真" if x else "假"
+
+for x in [0, 1, "", "0", [], [0], {}, None, -1]:
+    print(f"  {x!r:&gt;8} -&gt; {check(x)}")</code></pre>
+      </figure>
+
+      <div class="output">         0 -&gt; 假
+         1 -&gt; 真
+        '' -&gt; 假
+       '0' -&gt; 真
+        [] -&gt; 假
+       [0] -&gt; 真
+        {} -&gt; 假
+      None -&gt; 假
+        -1 -&gt; 真</div>
+
+      <p>利用这个特性，代码可以写得非常简洁：</p>
+
+      <figure class="code">
+        <figcaption><span class="code-file">idiomatic.py</span><span class="tag">可运行</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>items = [1, 2, 3]
+
+# 不推荐（像 C++ 风格）
+if len(items) != 0:
+    print("非空")
+
+# 推荐：直接用容器本身做条件
+if items:
+    print("非空")
+
+# None 判断仍然明确写 is None（因为 0 和 "" 也是假）
+def f(x=None):
+    if x is None:            # 不能用 if not x，因为 x=0 会走错分支
+        print("没传参数")
+    else:
+        print(f"传了 {x}")
+
+f()
+f(0)</code></pre>
+      </figure>
+
+      <div class="output">非空
+非空
+没传参数
+传了 0</div>
+    </section>
+
+    <section id="s6">
+      <h2><span class="sec-num">1.6</span>条件与循环</h2>
+
+      <h3>if / elif / else</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">if_demo.py</span><span class="tag">可运行</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>score = 85
+
+if score &gt;= 90:
+    grade = "A"
+elif score &gt;= 80:
+    grade = "B"
+elif score &gt;= 60:
+    grade = "C"
+else:
+    grade = "D"
+
+print(grade)      # B
+
+# 单行写法（三元表达式）
+level = "pass" if score &gt;= 60 else "fail"
+print(level)
+
+# Python 3.10+ 的 match（类似 C++ switch，但更强）
+def describe(op):
+    match op:
+        case "+" | "add":
+            return "加法"
+        case "-" | "sub":
+            return "减法"
+        case _:
+            return "未知"
+
+print(describe("add"), describe("sub"), describe("???"))</code></pre>
+      </figure>
+
+      <div class="output">B
+pass
+加法 减法 未知</div>
+
+      <h3>for 循环：遍历一切可迭代对象</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">for_demo.py</span><span class="tag">可运行</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code># 遍历 range（注意 Python 3 的 range 是惰性的，不生成列表）
+for i in range(5):
+    print(i, end=" ")
+print()                 # 0 1 2 3 4
+
+# 带步长/起止
+for i in range(2, 10, 3):
+    print(i, end=" ")
+print()                 # 2 5 8
+
+# 倒序：range 的第三个参数可以是负数
+for i in range(4, -1, -1):
+    print(i, end=" ")
+print()                 # 4 3 2 1 0
+
+# 遍历字符串 / 列表
+for ch in "abc":
+    print(ch, end=" ")
+print()
+
+for x in [10, 20, 30]:
+    print(x, end=" ")
+print()
+
+# 同时要下标：用 enumerate，不要写 range(len(...))
+for idx, val in enumerate(["a", "b", "c"]):
+    print(f"{idx}:{val}", end=" ")
+print()
+
+# 同时遍历两个序列：用 zip
+for a, b in zip([1, 2, 3], ["x", "y", "z"]):
+    print(f"{a}{b}", end=" ")
+print()
+
+# 遍历 dict（下章细讲）
+for k, v in {"a": 1, "b": 2}.items():
+    print(f"{k}={v}", end=" ")
+print()</code></pre>
+      </figure>
+
+      <div class="output">0 1 2 3 4 
+2 5 8 
+4 3 2 1 0 
+a b c 
+10 20 30 
+0:a 1:b 2:c 
+1x 2y 3z 
+a=1 b=2 </div>
+
+      <h3>while 与 break / continue / else</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">while_demo.py</span><span class="tag">可运行</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>n = 5
+while n &gt; 0:
+    print(n, end=" ")
+    n -= 1
+print()           # 5 4 3 2 1
+
+# break / continue 和 C++ 一样
+for i in range(10):
+    if i == 3:
+        continue
+    if i == 7:
+        break
+    print(i, end=" ")
+print()           # 0 1 2 4 5 6
+
+# Python 独有的 for-else：循环"正常跑完没 break"时执行 else
+target = 8
+for i in range(10):
+    if i == target:
+        print("找到了", i)
+        break
+else:
+    print("没找到")     # 只有 break 没触发才执行
+
+target = 99
+for i in range(10):
+    if i == target:
+        print("找到了", i)
+        break
+else:
+    print("没找到", target)</code></pre>
+      </figure>
+
+      <div class="output">5 4 3 2 1 
+0 1 2 4 5 6 
+找到了 8
+没找到 99</div>
+
+      <div class="tip">
+        <div class="hd">for-else 怎么用</div>
+        <p>「在序列里找东西，找到了就 break，找不到做兜底」——这个模式很常见，for-else 能省掉一个标志位。<strong>else 的含义是「没被 break 打断」</strong>，不是「否则」。</p>
+      </div>
+    </section>
+
+    <section id="s7">
+      <h2><span class="sec-num">1.7</span>函数与参数</h2>
+
+      <h3>定义与返回</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">func_basic.py</span><span class="tag">可运行</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>def add(a, b):
+    """返回两数之和。（三引号字符串是文档字符串 docstring）"""
+    return a + b
+
+# 类型注解：只是给人和工具看的，运行时不强制检查
+def multiply(a: int, b: int) -&gt; int:
+    return a * b
+
+# 多返回值：实际返回一个 tuple，靠解包接住
+def divmod_custom(a, b):
+    return a // b, a % b
+
+q, r = divmod_custom(17, 5)
+print(q, r)               # 3 2
+
+# 不写 return 返回 None
+def say_hi(name):
+    print(f"hi, {name}")
+
+result = say_hi("python")
+print("返回值:", result)</code></pre>
+      </figure>
+
+      <div class="output">3 2
+hi, python
+返回值: None</div>
+
+      <h3>参数的四种形态</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">args.py</span><span class="tag">可运行</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code># 位置参数 + 默认参数
+def greet(name, greeting="hello"):
+    print(f"{greeting}, {name}")
+
+greet("tom")                    # hello, tom
+greet("tom", "hi")              # hi, tom
+greet(greeting="hey", name="tom")   # 关键字参数，顺序无所谓
+
+# *args：接收任意多个位置参数，打包成 tuple
+def total(*nums):
+    print(f"收到 {len(nums)} 个: {nums} -&gt; 和 {sum(nums)}")
+
+total(1, 2)
+total(1, 2, 3, 4)
+
+# **kwargs：接收任意多个关键字参数，打包成 dict
+def show_config(**kwargs):
+    for k, v in kwargs.items():
+        print(f"  {k} = {v}")
+
+show_config(model="qwen2.5-1.5b", max_len=2048, eager=True)
+
+# 解包调用：把列表/字典拆开传进去
+nums = [1, 2, 3]
+total(*nums)                    # 等价于 total(1, 2, 3)
+
+cfg = {"model": "llama3", "max_len": 4096}
+show_config(**cfg)              # 等价于 show_config(model=..., max_len=...)</code></pre>
+      </figure>
+
+      <div class="output">收到 2 个: (1, 2) -&gt; 和 3
+收到 4 个: (1, 2, 3, 4) -&gt; 和 10
+  model = qwen2.5-1.5b
+  max_len = 2048
+  eager = True
+收到 3 个: (1, 2, 3) -&gt; 和 6
+  model = llama3
+  max_len = 4096</div>
+
+      <h3>大坑：可变默认参数</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">mutable_default.py</span><span class="tag">可运行，结果是错的</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>def bad_append(x, lst=[]):     # 默认列表只创建一次，被所有调用共享！
+    lst.append(x)
+    return lst
+
+print(bad_append(1))     # [1]
+print(bad_append(2))     # [1, 2]  &lt;- 怎么越来越长了？
+print(bad_append(3))     # [1, 2, 3]
+
+print("---")
+
+def good_append(x, lst=None):  # 正确写法
+    if lst is None:
+        lst = []
+    lst.append(x)
+    return lst
+
+print(good_append(1))    # [1]
+print(good_append(2))    # [2]
+print(good_append(3))    # [3]</code></pre>
+      </figure>
+
+      <div class="output">[1]
+[1, 2]
+[1, 2, 3]
+---
+[1]
+[2]
+[3]</div>
+
+      <div class="danger">
+        <div class="hd">默认参数在函数定义时求值，只求一次</div>
+        <p>默认值 <code>[]</code> 属于函数对象本身，每次调用不重新创建。所以「可变默认值」必须用 <code>None</code> 哨兵替代再在函数体里创建。<strong>这是 Python 最经典的面试题和线上 bug。</strong></p>
+      </div>
+
+      <h3>参数顺序规则</h3>
+
+      <p>定义函数时参数顺序固定为：<strong>位置参数 → 默认参数 → *args → 仅关键字参数 → **kwargs</strong>。记住「有默认值的放后面」就行，和 C++ 一样。</p>
+
+      <figure class="code">
+        <figcaption><span class="code-file">param_order.py</span><span class="tag">可运行</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code># 仅关键字参数：* 后面的参数必须用关键字传
+def launch(model, *, max_len=2048, eager=True):
+    print(f"{model} max_len={max_len} eager={eager}")
+
+launch("qwen")
+launch("qwen", max_len=4096)          # 必须写名字
+# launch("qwen", 4096)                # 会报 TypeError</code></pre>
+      </figure>
+    </section>
+
+    <section id="s8">
+      <h2><span class="sec-num">1.8</span>作用域：LEGB 规则</h2>
+
+      <p>Python 找变量名的顺序是 <strong>L → E → G → B</strong>：</p>
+
+      <ul>
+        <li><strong>L</strong>ocal：当前函数内部</li>
+        <li><strong>E</strong>nclosing：外层嵌套函数（闭包）</li>
+        <li><strong>G</strong>lobal：模块级（文件顶层）</li>
+        <li><strong>B</strong>uilt-in：内置名字（<code>print</code>、<code>len</code>…）</li>
+      </ul>
+
+      <figure class="code">
+        <figcaption><span class="code-file">scope.py</span><span class="tag">可运行</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>x = "全局"
+
+def outer():
+    x = "外层"
+
+    def inner():
+        x = "内层"
+        print("inner 看到:", x)
+
+    inner()
+    print("outer 看到:", x)
+
+outer()
+print("模块看到:", x)
+
+# --- 改全局变量要 global ---
+counter = 0
+
+def inc_bad():
+    counter = counter + 1       # UnboundLocalError：Python 认为 counter 是局部变量
+
+def inc_good():
+    global counter
+    counter += 1
+
+inc_good()
+inc_good()
+print("counter =", counter)
+
+# --- 改外层变量用 nonlocal（闭包） ---
+def make_counter():
+    count = 0
+    def step():
+        nonlocal count           # 声明 count 来自外层函数
+        count += 1
+        return count
+    return step
+
+c = make_counter()
+print(c(), c(), c())             # 1 2 3
+
+# --- 闭包：内层函数记住了外层变量 ---
+def make_multiplier(k):
+    def mul(x):
+        return x * k
+    return mul
+
+double = make_multiplier(2)
+triple = make_multiplier(3)
+print(double(10), triple(10))    # 20 30</code></pre>
+      </figure>
+
+      <div class="output">inner 看到: 内层
+outer 看到: 外层
+模块看到: 全局
+counter = 2
+1 2 3
+20 30</div>
+
+      <div class="note">
+        <div class="hd">为什么赋值为 UnboundLocalError</div>
+        <p>Python 在<strong>编译函数时</strong>就扫描整个函数体：只要你在函数里对某个名字<code>赋值</code>（包括 <code>+=</code>），它就被判定为局部变量，整个函数内都是。所以在 <code>inc_bad</code> 里读 <code>counter</code> 时，局部变量还没赋值 → 报错。</p>
+        <p>要读全局写 <code>global</code>，要读外层函数变量写 <code>nonlocal</code>。这是和 C++ 静态作用域最大的差别。</p>
+      </div>
+    </section>
+
+    <section id="ex">
+      <h2><span class="sec-num">1.9</span>练习（9 题）</h2>
+
+      <p>在 <code>code/practice/ch01/</code> 下每题建一个文件，用 <code>python ex01.py</code> 跑通。<strong>先自己写，再看答案。</strong></p>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv">入门</span>第 1 题：温度转换与格式化</div>
+        <div class="ex-body">
+          <p>读入一个摄氏温度（浮点），输出华氏温度，保留 2 位小数。再输出一行形如 <code>36.50C = 97.70F</code>。</p>
+          <p>公式：<code>F = C * 9 / 5 + 32</code>。</p>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <figure class="code">
+              <figcaption><span class="code-file">ex01.py</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>c = float(input("请输入摄氏温度: "))
+f = c * 9 / 5 + 32
+print(f"{c:.2f}C = {f:.2f}F")</code></pre>
+            </figure>
+            <p><strong>考点</strong>：<code>input()</code> 返回字符串，必须 <code>float()</code> 转；<code>9 / 5</code> 在 Python 3 是真除法得 1.8，不用像 C++ 那样写 <code>9.0/5</code>。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv">入门</span>第 2 题：闰年判断</div>
+        <div class="ex-body">
+          <p>读入年份，输出 <code>yes</code> 或 <code>no</code>。闰年：能被 4 整除但不能被 100 整除，或者能被 400 整除。</p>
+          <p>要求：<strong>用一条 return / 一个表达式实现</strong>，不要写多层 if。</p>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <figure class="code">
+              <figcaption><span class="code-file">ex02.py</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>year = int(input())
+
+def is_leap(y):
+    return (y % 4 == 0 and y % 100 != 0) or (y % 400 == 0)
+
+print("yes" if is_leap(year) else "no")</code></pre>
+            </figure>
+            <p><strong>考点</strong>：布尔表达式直接返回；条件表达式一行搞定输出。测试 1900(no)、2000(yes)、2024(yes)。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv">入门</span>第 3 题：九九乘法表</div>
+        <div class="ex-body">
+          <p>输出下三角乘法表，每行末尾不留多余空格。</p>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <figure class="code">
+              <figcaption><span class="code-file">ex03.py</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>for i in range(1, 10):
+    row = []
+    for j in range(1, i + 1):
+        row.append(f"{j}*{i}={i * j}")
+    print("  ".join(row))</code></pre>
+            </figure>
+            <p><strong>考点</strong>：用 <code>join</code> 拼接避免尾随空格；也可以用一行推导式：<code>print(" ".join(f"{j}*{i}={i*j}" for j in range(1, i+1)))</code>。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv">入门</span>第 4 题：统计函数</div>
+        <div class="ex-body">
+          <p>写一个函数 <code>analyze(nums)</code>，接收一个整数列表，返回一个字典：<code>{"sum":..., "min":..., "max":..., "avg":...}</code>。空列表返回 <code>None</code>。要求 <code>avg</code> 保留 2 位小数。</p>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <figure class="code">
+              <figcaption><span class="code-file">ex04.py</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>def analyze(nums):
+    if not nums:
+        return None
+    total = sum(nums)
+    return {
+        "sum": total,
+        "min": min(nums),
+        "max": max(nums),
+        "avg": round(total / len(nums), 2),
+    }
+
+print(analyze([3, 1, 4, 1, 5]))
+print(analyze([]))</code></pre>
+            </figure>
+            <div class="output">{'sum': 14, 'min': 1, 'max': 5, 'avg': 2.8}
+None</div>
+            <p><strong>考点</strong>：<code>if not nums</code> 判空列表；字典直接返回比 C++ 的输出参数干净得多；返回 <code>None</code> 表示「无结果」（第 3 章可以用 <code>dataclass</code> 更规范）。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv mid">中等</span>第 5 题：找出所有参数坑</div>
+        <div class="ex-body">
+          <p>下面代码有三个问题，全部找出来并修复。</p>
+          <figure class="code">
+            <figcaption><span class="code-file">buggy.py</span><button class="copy" type="button">复制</button></figcaption>
+            <pre><code>def add_item(item, items=[]):
+    items.append(item)
+    return items
+
+def make_config(model, max_len=2048, eager):
+    return {"model": model, "max_len": max_len, "eager": eager}
+
+def process(x):
+    if x == None:
+        return 0
+    return x * 2</code></pre>
+          </figure>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <p><strong>问题</strong>：</p>
+            <ol>
+              <li><code>items=[]</code> 可变默认参数，多次调用共享同一个列表。改为 <code>items=None</code> 再在函数体里建列表。</li>
+              <li><code>def make_config(model, max_len=2048, eager)</code> —— 默认参数后面不能跟无默认值的参数，<strong>语法错误</strong>。把 <code>eager</code> 移前面或给默认值。</li>
+              <li><code>if x == None</code> 应该写 <code>if x is None</code>。</li>
+            </ol>
+            <figure class="code">
+              <figcaption><span class="code-file">fixed.py</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>def add_item(item, items=None):
+    if items is None:
+        items = []
+    items.append(item)
+    return items
+
+def make_config(model, eager, max_len=2048):
+    return {"model": model, "max_len": max_len, "eager": eager}
+
+def process(x):
+    if x is None:
+        return 0
+    return x * 2
+
+print(add_item(1), add_item(2))
+print(make_config("qwen", True))
+print(process(None), process(5))</code></pre>
+            </figure>
+            <div class="output">[1] [2]
+{'model': 'qwen', 'max_len': 2048, 'eager': True}
+0 10</div>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv mid">中等</span>第 6 题：猜数字（带次数上限）</div>
+        <div class="ex-body">
+          <p>固定答案 <code>42</code>，循环读入猜测：大了输出 <code>big</code>、小了输出 <code>small</code>、中了输出 <code>right</code> 并结束。最多 5 次机会，用完输出 <code>fail</code>。</p>
+          <p>要求：用 <code>for...else</code> 或 <code>break</code> 实现，不要用标志变量。</p>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <figure class="code">
+              <figcaption><span class="code-file">ex06.py</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>TARGET = 42
+MAX_TRY = 5
+
+for attempt in range(1, MAX_TRY + 1):
+    guess = int(input(f"第 {attempt} 次猜测: "))
+    if guess == TARGET:
+        print("right")
+        break
+    print("big" if guess &gt; TARGET else "small")
+else:
+    print("fail")</code></pre>
+            </figure>
+            <p><strong>考点</strong>：<code>for...else</code> 的 else 在「没触发 break」时执行，正好表达「用完次数都没中」。<code>input</code> 在本地交互测试；也可以把 <code>input</code> 换成从列表里取模拟。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv mid">中等</span>第 7 题：回文判断（不用切片反转）</div>
+        <div class="ex-body">
+          <p>读入一个字符串，判断是否回文（忽略大小写和空格）。<strong>要求：禁止使用 <code>s[::-1]</code> 和 <code>reversed()</code></strong>，用双指针 <code>while</code> 循环实现。</p>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <figure class="code">
+              <figcaption><span class="code-file">ex07.py</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>def is_palindrome(s):
+    left, right = 0, len(s) - 1
+    while left &lt; right:
+        while left &lt; right and s[left] == " ":
+            left += 1
+        while left &lt; right and s[right] == " ":
+            right -= 1
+        if s[left].lower() != s[right].lower():
+            return False
+        left += 1
+        right -= 1
+    return True
+
+test = input()
+print("yes" if is_palindrome(test) else "no")</code></pre>
+            </figure>
+            <p><strong>考点</strong>：双指针模板（LeetCode 常客）；注意跳过空格的边界 <code>left &lt; right</code> 不要漏。实际业务里当然直接 <code>s == s[::-1]</code> 更快，这题是练控制流。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv hard">较难</span>第 8 题：手写一个迷你统计器类（预热第 3 章）</div>
+        <div class="ex-body">
+          <p>要求只用本章知识（不用 class 也行，用闭包实现）：写一个 <code>make_counter()</code> 返回函数，每次调用返回递增的计数；再写一个 <code>make_accumulator()</code> 返回函数，每次传入一个数就累加并返回当前总和。</p>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <figure class="code">
+              <figcaption><span class="code-file">ex08.py</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>def make_counter():
+    count = 0
+    def step():
+        nonlocal count
+        count += 1
+        return count
+    return step
+
+def make_accumulator():
+    total = 0
+    def add(x):
+        nonlocal total
+        total += x
+        return total
+    return add
+
+c = make_counter()
+print(c(), c(), c())          # 1 2 3
+
+acc = make_accumulator()
+print(acc(10), acc(5), acc(-3))   # 10 15 12</code></pre>
+            </figure>
+            <p><strong>考点</strong>：闭包 + <code>nonlocal</code>。每个 <code>make_counter()</code> 调用创建独立的外层作用域，所以两个计数器互不影响。这就是「工厂函数」的雏形，下一章装饰器会大量用。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv hard">较难</span>第 9 题：质数与阶乘的边界</div>
+        <div class="ex-body">
+          <p>① 写 <code>is_prime(n)</code>，用 <code>while i * i &lt;= n</code>。② 写 <code>factorial(n)</code>，用循环，返回 int。③ 分别测试 <code>n = 1, 2, 97, 100</code> 和 <code>n = 0, 1, 5, 20, 30</code>，观察 Python 大整数的表现。</p>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <figure class="code">
+              <figcaption><span class="code-file">ex09.py</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>def is_prime(n):
+    if n &lt; 2:
+        return False
+    i = 2
+    while i * i &lt;= n:
+        if n % i == 0:
+            return False
+        i += 1
+    return True
+
+def factorial(n):
+    result = 1
+    for i in range(2, n + 1):
+        result *= i
+    return result
+
+for n in (1, 2, 97, 100):
+    print(f"is_prime({n}) = {is_prime(n)}")
+
+for n in (0, 1, 5, 20, 30):
+    print(f"{n}! = {factorial(n)}")</code></pre>
+            </figure>
+            <div class="output">is_prime(1) = False
+is_prime(2) = True
+is_prime(97) = True
+is_prime(100) = False
+0! = 1
+1! = 1
+5! = 120
+20! = 2432902008176640000
+30! = 265252859812191058636308480000000</div>
+            <p><strong>考点</strong>：<code>1</code> 不是质数（边界）；<code>0!</code> 定义为 1；<code>30!</code> 有 33 位，Python int 精确算出来了——换成 C++ 早就溢出了。<strong>这就是 Python 做快速原型方便的原因</strong>。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="note">
+        <div class="hd">本章通过标准</div>
+        <p>不看资料回答：<code>a = [1,2]; b = a; b.append(3)</code> 后 a 是什么？为什么？<code>is</code> 和 <code>==</code> 区别？<code>def f(x=[])</code> 有什么问题？<code>global</code> 和 <code>nonlocal</code> 分别做什么？<br>
+        独立写出第 5 题和第 8 题。</p>
+      </div>
+
+      <div class="pager">
+        <a href="./index.html">
+          <span class="dir">← 返回</span>
+          <span class="ttl">首页 · 环境与学习地图</span>
+        </a>
+        <a class="next" href="./ch02-data.html">
+          <span class="dir">下一章 →</span>
+          <span class="ttl">第 2 章 · 容器与数据结构</span>
+        </a>
+      </div>
+    </section>
+
+  </main>
+</div>
+
+<footer class="page-foot">
+  Python 快速入门 · 第 1 章 · 配套源码 <code>code/ch01_basics.py</code>
+</footer>
+
+<script src="./assets/app.js"></script>
+</body>
+</html>

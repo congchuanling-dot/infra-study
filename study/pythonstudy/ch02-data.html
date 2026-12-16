@@ -1,0 +1,986 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>第 2 章 · 容器与数据结构</title>
+<link rel="stylesheet" href="./assets/style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="brand" href="./index.html"><span class="dot"></span>Python 快速入门</a>
+    <nav class="topnav">
+      <a href="./index.html">首页</a>
+      <a href="./ch01-basics.html">1 基础</a>
+      <a href="./ch02-data.html" class="on">2 容器</a>
+      <a href="./ch03-oop.html">3 对象</a>
+      <a href="./ch04-stdlib.html">4 工程</a>
+      <a href="./ch05-performance.html">5 性能</a>
+      <a href="./ch06-numpy.html">6 NumPy</a>
+      <a href="./ch07-ai-infra.html">7 AI Infra</a>
+    </nav>
+  </div>
+</header>
+
+<div class="hero">
+  <div class="kicker">Chapter 02</div>
+  <h1>容器：<span class="grad">list / dict 的底层长什么样</span></h1>
+  <p class="lede">
+    Python 的容器用起来太顺手，以至于很多人不知道它的成本。这一章把 <code>list</code>（动态数组）、<code>dict</code>（哈希表）、
+    <code>set</code>（哈希集合）、<code>tuple</code>（不可变序列）的底层讲清楚，然后讲透切片、推导式、迭代器和生成器——
+    这几个工具能让你把 20 行循环写成 1 行。
+  </p>
+  <div class="meta-line">
+    <span>· 预计用时 3 小时</span>
+    <span>· 练习 9 题</span>
+    <span>· 配套源码 code/ch02_data.py</span>
+  </div>
+</div>
+
+<div class="layout">
+
+  <aside class="toc">
+    <div class="toc-title">本章目录</div>
+    <a href="#s1">2.1 list：动态数组</a>
+    <a href="#s2">2.2 tuple：不可变序列</a>
+    <a href="#s3">2.3 dict：哈希表</a>
+    <a href="#s4">2.4 set：去重与集合运算</a>
+    <a href="#s5">2.5 切片与解包</a>
+    <a href="#s6">2.6 推导式</a>
+    <a href="#s7">2.7 迭代器与生成器</a>
+    <a href="#s8">2.8 深浅拷贝</a>
+    <a href="#s9">2.9 排序与 key 函数</a>
+    <a href="#ex">2.10 练习（9 题）</a>
+  </aside>
+
+  <main>
+
+    <section id="s1">
+      <h2><span class="sec-num">2.1</span>list：动态数组</h2>
+
+      <p><code>list</code> 底层是<strong>连续内存的动态数组</strong>，和 C++ 的 <code>std::vector</code> 一模一样：不够就扩容（约 1.125 倍 + 常数），扩容时整块搬家。</p>
+
+      <figure class="code">
+        <figcaption><span class="code-file">list_basic.py</span><span class="tag">可运行</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code># 构造
+a = [1, 2, 3]
+b = list("abc")            # ['a', 'b', 'c']
+c = list(range(5))         # [0, 1, 2, 3, 4]
+d = [0] * 5                # [0, 0, 0, 0, 0]  注意：这是引用同一个 int，但 int 不可变所以没事
+
+# 增
+a.append(4)                # 尾部加一个：均摊 O(1)
+a.extend([5, 6])           # 尾部加多个
+a.insert(0, 99)            # 头部插入：O(n)，要挪动后面所有元素
+
+# 删
+a.remove(99)               # 删除第一个等于 99 的元素：O(n) 查找
+last = a.pop()             # 弹尾部：O(1)
+first = a.pop(0)           # 弹头部：O(n)
+del a[0]                   # 删下标 0
+
+# 查 / 改
+print(a[0], a[-1])
+print(a.index(3))          # 找值返回下标，找不到抛 ValueError
+print(a.count(3))          # 统计出现次数
+a[0] = 100                 # 改
+
+# 长度与判空
+print(len(a), bool(a))
+
+# 原地排序（改自己）vs 返回新列表
+print(sorted([3, 1, 2]))   # [1, 2, 3]  不改原列表
+nums = [3, 1, 2]
+nums.sort()
+print(nums)                # [1, 2, 3]</code></pre>
+      </figure>
+
+      <h3>为什么 <code>list.insert(0, x)</code> 慢</h3>
+
+      <pre class="diagram"><span class="hl">list 头部插入要挪动整个数组</span>
+
+  插入前:  [ 1 ][ 2 ][ 3 ][ 4 ][ 5 ][   ][   ]
+  插入 0:      └─────── 整体后移一位 ───────┘
+  插入后:  [ 0 ][ 1 ][ 2 ][ 3 ][ 4 ][ 5 ][   ]
+
+  append 到尾部：  O(1)（均摊）
+  insert(0, x)：  O(n)  数据量 10 万时，每次都挪 10 万个元素
+  pop(0)：        O(n)
+  pop()：         O(1)</pre>
+
+      <p>需要频繁「头部插入/弹出」时，用 <code>collections.deque</code>（双端队列），它两端都是 O(1)。这也是为什么第 5 章 `vLLM` 的调度队列用 deque。</p>
+
+      <figure class="code">
+        <figcaption><span class="code-file">deque_demo.py</span><span class="tag">可运行</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>from collections import deque
+
+q = deque([1, 2, 3])
+q.appendleft(0)      # 左端插入 O(1)
+q.append(4)          # 右端插入 O(1)
+print(q.popleft(), q.pop())   # 0 4
+print(q)                      # deque([1, 2, 3])</code></pre>
+      </figure>
+
+      <div class="tip">
+        <div class="hd">list 的常用陷阱</div>
+        <p><strong>① <code>[[0] * 3] * 2</code> 是浅拷贝</strong>：两个内层列表是同一个对象。建二维数组要用 <code>[[0] * 3 for _ in range(2)]</code>。</p>
+        <p><strong>② 遍历时不要删元素</strong>：下标会错位漏元素。要么用推导式造新列表，要么倒序遍历。</p>
+        <p><strong>③ <code>a * 5</code> 对可变元素也是浅拷贝</strong>：<code>[[]] * 3</code> 里三个空列表是同一个。</p>
+      </div>
+    </section>
+
+    <section id="s2">
+      <h2><span class="sec-num">2.2</span>tuple：不可变序列</h2>
+
+      <figure class="code">
+        <figcaption><span class="code-file">tuple_demo.py</span><span class="tag">可运行</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>t = (1, 2, 3)
+print(t[0], t[-1], len(t))
+# t[0] = 100          # TypeError: 不可变
+
+# 单元素 tuple 必须带逗号
+single = (42,)        # 对
+not_tuple = (42)      # 错！这只是加了括号的整数 42
+
+# 可以当 dict 的 key（可哈希），list 不行
+d = {(0, 0): "origin", (1, 2): "point"}
+print(d[(0, 0)])
+
+# 不可变的是"引用"，不是"内容"——如果里面放列表，仍能改列表
+weird = ([1, 2],)
+weird[0].append(3)
+print(weird)          # ([1, 2, 3],)
+
+# 结构上比 list 省内存，遍历也略快
+print(t.count(2), t.index(3))
+a, b, c = t           # 解包（下一节细讲）
+print(a, b, c)</code></pre>
+      </figure>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th></th><th><code>list</code></th><th><code>tuple</code></th></tr></thead>
+          <tbody>
+            <tr><td>可变</td><td>✅</td><td>❌</td></tr>
+            <tr><td>能当 dict key / set 元素</td><td>❌</td><td>✅（要求元素都可哈希）</td></tr>
+            <tr><td>内存</td><td>略大</td><td>略小</td></tr>
+            <tr><td>语义</td><td>「一堆同类的东西」</td><td>「一个固定的记录」（如坐标、返回值）</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>函数返回多个值、字典的 items、NumPy 的 shape 都是 tuple——它表达的是「固定结构的一条记录」，不是「可变集合」。</p>
+    </section>
+
+    <section id="s3">
+      <h2><span class="sec-num">2.3</span>dict：哈希表</h2>
+
+      <p><code>dict</code> 是 Python 最强大的数据结构，底层是<strong>哈希表</strong>：存 key 时算 <code>hash(key)</code> 找到槽位，所以平均 O(1) 查找、插入、删除。代价是<strong>不保留插入以外的顺序保证也不做排序</strong>（3.7+ 保留插入顺序，这是语言规范了）。</p>
+
+      <figure class="code">
+        <figcaption><span class="code-file">dict_basic.py</span><span class="tag">可运行</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>cfg = {"model": "qwen2.5-1.5b", "max_len": 2048}
+
+# 读：两种方式
+print(cfg["model"])                    # 不存在直接抛 KeyError
+print(cfg.get("temperature", 0.7))     # 不存在返回默认值，不抛异常  &lt;- 推荐
+
+# 写
+cfg["eager"] = True                    # 不存在就新增
+cfg.update({"gpu_util": 0.85})         # 批量更新
+print(cfg)
+
+# 删
+del cfg["eager"]
+val = cfg.pop("gpu_util", None)        # 弹出，不存在返回默认值
+print("弹出:", val)
+
+# 查存在
+print("model" in cfg, "xx" in cfg)     # True False
+
+# 遍历三种视图（都是"活的"视图，会随 dict 变化）
+for k in cfg:                          # 遍历 key
+    print(k, end=" ")
+print()
+for v in cfg.values():
+    print(v, end=" ")
+print()
+for k, v in cfg.items():               # 最常用
+    print(f"{k}={v}", end=" ")
+print()
+
+# 合并（Python 3.9+ 的 | 运算符）
+a = {"x": 1}
+b = {"y": 2}
+print(a | b)                           # {'x': 1, 'y': 2}</code></pre>
+      </figure>
+
+      <div class="output">qwen2.5-1.5b
+0.7
+{'model': 'qwen2.5-1.5b', 'max_len': 2048, 'eager': True, 'gpu_util': 0.85}
+弹出: 0.85
+True False
+model max_len 
+qwen2.5-1.5b 2048 
+model=qwen2.5-1.5b max_len=2048 
+{'x': 1, 'y': 2}</div>
+
+      <h3>哈希的原理：为什么 list 不能当 key</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">hash_demo.py</span><span class="tag">可运行</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>print(hash("abc"))
+print(hash((1, 2)))
+# print(hash([1, 2]))        # TypeError: unhashable type: 'list'
+
+# 可哈希 = 不可变 + 所有元素可哈希
+d = {}
+d[(1, 2)] = "a"              # tuple 可以
+d["k"] = "b"                 # str 可以
+d[42] = "c"                  # int 可以
+print(d)
+
+# 用 dict 计数：这是最常见用法
+words = ["a", "b", "a", "c", "a"]
+counts = {}
+for w in words:
+    counts[w] = counts.get(w, 0) + 1
+print(counts)                # {'a': 3, 'b': 1, 'c': 1}
+
+# 更简洁：collections.Counter
+from collections import Counter
+print(Counter(words))        # Counter({'a': 3, 'b': 1, 'c': 1})</code></pre>
+      </figure>
+
+      <div class="warn">
+        <div class="hd">不要用 <code>d[key]</code> 判断 key 是否存在</div>
+        <p>如果这个 key 不存在，用 <code>d.get(k)</code> 或 <code>k in d</code>。如果只是计数，用 <code>d[k] = d.get(k, 0) + 1</code> 或 <code>collections.Counter</code>（底层会自动处理缺失）。</p>
+      </div>
+
+      <h3>三种容器对比</h3>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>操作</th><th><code>list</code></th><th><code>dict</code></th><th><code>set</code></th></tr></thead>
+          <tbody>
+            <tr><td>查找元素</td><td>O(n)</td><td>O(1)（按 key）</td><td>O(1)</td></tr>
+            <tr><td>按下标访问</td><td>O(1)</td><td>❌</td><td>❌</td></tr>
+            <tr><td>有序</td><td>按插入顺序</td><td>按插入顺序（3.7+）</td><td>无顺序</td></tr>
+            <tr><td>重复元素</td><td>允许</td><td>key 不可重复</td><td>不允许</td></tr>
+            <tr><td>典型场景</td><td>序列 / 队列 / 数组</td><td>映射 / 配置 / 计数</td><td>去重 / 存在性判断</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="s4">
+      <h2><span class="sec-num">2.4</span>set：去重与集合运算</h2>
+
+      <figure class="code">
+        <figcaption><span class="code-file">set_demo.py</span><span class="tag">可运行</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>s = {1, 2, 2, 3}             # {1, 2, 3} 自动去重
+print(s)
+
+# 去重：list 转 set 再转回 list（注意会丢顺序）
+nums = [3, 1, 3, 2, 1]
+print(list(set(nums)))        # [1, 2, 3]
+
+# 存在性判断 O(1)：比 list 的 in 快得多
+big = set(range(100000))
+print(99999 in big)           # True，瞬间
+
+# 集合运算
+a = {1, 2, 3}
+b = {2, 3, 4}
+print("并集:", a | b)          # {1, 2, 3, 4}
+print("交集:", a &amp; b)          # {2, 3}
+print("差集:", a - b)          # {1}
+print("对称差:", a ^ b)        # {1, 4}
+
+# 常用方法
+a.add(9)
+a.discard(1)                  # 不存在也不报错（remove 会报错）
+print(a &lt;= {2, 3, 9, 100})    # True 子集判断
+
+# 空集合必须用 set()，因为 {} 是空字典
+empty = set()
+print(type(empty), type({}))</code></pre>
+      </figure>
+
+      <div class="output">{1, 2, 3}
+[1, 2, 3]
+True
+并集: {1, 2, 3, 4}
+交集: {2, 3}
+差集: {1}
+对称差: {1, 4}
+True
+&lt;class 'set'&gt; &lt;class 'dict'&gt;</div>
+    </section>
+
+    <section id="s5">
+      <h2><span class="sec-num">2.5</span>切片与解包</h2>
+
+      <h3>切片：<code>seq[start:stop:step]</code></h3>
+
+      <p>规则始终是<strong>左闭右开</strong>，<code>start</code> 和 <code>stop</code> 都可以省略，<code>step</code> 可以为负。</p>
+
+      <figure class="code">
+        <figcaption><span class="code-file">slice_demo.py</span><span class="tag">可运行</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>a = list(range(10))         # [0..9]
+
+print(a[2:5])               # [2, 3, 4]      左闭右开
+print(a[:3])                # [0, 1, 2]      从头开始
+print(a[7:])                # [7, 8, 9]      到结尾
+print(a[:])                 # 整个列表的拷贝
+print(a[::2])               # [0, 2, 4, 6, 8] 步长 2
+print(a[::-1])              # [9..0]          反转
+print(a[8:2:-1])            # [8, 7, 6, 5, 4, 3] 倒着切
+print(a[-3:])               # [7, 8, 9]        最后三个
+
+# 切片赋值：可以改长度
+b = [1, 2, 3, 4, 5]
+b[1:3] = [20, 30, 40]       # 把 [2,3] 换成三个元素
+print(b)                    # [1, 20, 30, 40, 4, 5]
+
+# 拷贝列表的两种写法
+c1 = a[:]
+c2 = a.copy()
+print(c1 == a, c1 is a)</code></pre>
+      </figure>
+
+      <div class="warn">
+        <div class="hd">列表切片是拷贝，NumPy 切片是视图</div>
+        <p>这是 Python 里最坑的差异之一：<code>a[1:3]</code> 在 <strong>list</strong> 上会复制出新列表，改它不影响原列表；但在 <strong>NumPy 数组</strong> 上是<strong>视图</strong>，改子数组会影响原数组。第 6 章会实测。<br>这是设计取舍：NumPy 为了性能避免拷贝，list 为了安全默认拷贝。</p>
+      </div>
+
+      <h3>解包：把序列拆到多个变量</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">unpack.py</span><span class="tag">可运行</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>point = (3, 4)
+x, y = point                # 解包 tuple
+print(x, y)
+
+a, b = b, a                 # 交换两个变量，不需要临时变量
+print(a, b)
+
+# 星号解包：接住多余的
+first, *middle, last = [1, 2, 3, 4, 5]
+print(first, middle, last)  # 1 [2, 3, 4] 5
+
+*head, tail = [1, 2, 3, 4]
+print(head, tail)           # [1, 2, 3] 4
+
+# 嵌套解包
+for i, (k, v) in enumerate([("a", 1), ("b", 2)]):
+    print(i, k, v)
+
+# 函数返回多个值，本质是 tuple
+def stats(nums):
+    return sum(nums), min(nums), max(nums)
+
+total, lo, hi = stats([3, 1, 4])
+print(total, lo, hi)
+
+# 用 _ 丢弃不用的值
+_, lo, _ = stats([3, 1, 4])
+print(lo)</code></pre>
+      </figure>
+
+      <div class="output">3 4
+4 3
+1 [2, 3, 4] 5
+[1, 2, 3] 4
+0 a 1
+1 b 2
+8 1 4
+1</div>
+    </section>
+
+    <section id="s6">
+      <h2><span class="sec-num">2.6</span>推导式：一行替代循环</h2>
+
+      <p>推导式（comprehension）是 Python 最标志性的语法糖，把「建空列表 + for + append」压缩成一行。</p>
+
+      <h3>列表推导式</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">list_comp.py</span><span class="tag">可运行</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code># 传统循环写法
+squares = []
+for x in range(6):
+    squares.append(x * x)
+print(squares)             # [0, 1, 4, 9, 16, 25]
+
+# 列表推导式
+squares2 = [x * x for x in range(6)]
+print(squares2)
+print(squares == squares2)
+
+# 带条件过滤
+evens = [x for x in range(10) if x % 2 == 0]
+print(evens)               # [0, 2, 4, 6, 8]
+
+# 条件表达式（if-else 在 for 前面：决定"产出什么"）
+labels = ["even" if x % 2 == 0 else "odd" for x in range(4)]
+print(labels)              # ['even', 'odd', 'even', 'odd']
+
+# 嵌套循环
+pairs = [(i, j) for i in range(2) for j in range(3)]
+print(pairs)
+
+# 嵌套循环 + 条件
+filtered = [(i, j) for i in range(3) for j in range(3) if i != j]
+print(filtered)
+
+# 二维数组（正确建法，注意不是 [[0]*3]*2）
+matrix = [[0] * 3 for _ in range(2)]
+print(matrix)</code></pre>
+      </figure>
+
+      <h3>字典 / 集合 / 生成器推导式</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">dict_set_comp.py</span><span class="tag">可运行</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code># 字典推导式
+squares = {x: x * x for x in range(5)}
+print(squares)                       # {0: 0, 1: 1, 2: 4, 3: 9, 4: 16}
+
+# 字典反转（key value 对调）
+d = {"a": 1, "b": 2}
+print({v: k for k, v in d.items()})  # {1: 'a', 2: 'b'}
+
+# 过滤字典
+d2 = {"a": 1, "b": 20, "c": 3}
+print({k: v for k, v in d2.items() if v &gt; 5})
+
+# 集合推导式
+print({x % 3 for x in range(10)})    # {0, 1, 2}
+
+# 生成器表达式：把 [] 换成 () —— 惰性求值，不占内存
+gen = (x * x for x in range(1000000))
+print(next(gen), next(gen), next(gen))   # 0 1 4
+print(type(gen))
+
+# 求和生成器：省掉中间列表
+print(sum(x * x for x in range(1000000)))</code></pre>
+      </figure>
+
+      <div class="output">{0: 0, 1: 1, 2: 4, 3: 9, 4: 16}
+{1: 'a', 2: 'b'}
+{'b': 20}
+{0, 1, 2}
+0 1 4
+&lt;class 'generator'&gt;
+333332833333500000</div>
+
+      <div class="tip">
+        <div class="hd">什么时候不该用推导式</div>
+        <p>推导式适合「一个简单表达式 + 可选过滤」。如果里面有复杂状态、多个分支、嵌套超过两层——<strong>老老实实写 for 循环</strong>。可读性比行数重要。</p>
+      </div>
+    </section>
+
+    <section id="s7">
+      <h2><span class="sec-num">2.7</span>迭代器与生成器</h2>
+
+      <h3>可迭代对象 vs 迭代器</h3>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>概念</th><th>是什么</th><th>例子</th></tr></thead>
+          <tbody>
+            <tr><td>可迭代对象 iterable</td><td>能用于 for 循环的对象（实现了 <code>__iter__</code>）</td><td>list、dict、str、range、文件</td></tr>
+            <tr><td>迭代器 iterator</td><td>能一个个吐出元素的对象（实现了 <code>__iter__</code> 和 <code>__next__</code>）</td><td><code>iter(lst)</code>、生成器</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <figure class="code">
+        <figcaption><span class="code-file">iter_basic.py</span><span class="tag">可运行</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>nums = [1, 2, 3]
+
+# for 循环的背后就是：取迭代器 -> 反复 next()
+it = iter(nums)
+print(next(it))     # 1
+print(next(it))     # 2
+print(next(it))     # 3
+# print(next(it))   # StopIteration：迭代器耗尽
+
+# 迭代器只能走一遍！再走就空了
+print(list(it))     # []  已经耗尽
+
+# 文件对象是"惰性迭代器"——逐行读，不一次载入内存
+# with open("big.txt") as f:
+#     for line in f: ...
+# 这对处理大日志/大语料非常重要
+
+# 常用消费迭代器的内置函数（都不生成中间列表）
+print(list(zip([1, 2], "ab")))        # [(1,'a'),(2,'b')]
+print(list(enumerate("ab")))           # [(0,'a'),(1,'b')]
+print(list(map(lambda x: x * 2, [1, 2, 3])))   # [2,4,6]
+print(list(filter(lambda x: x &gt; 1, [1, 2, 3])) )# [2,3]
+print(any(x &gt; 2 for x in [1, 2, 3]), all(x &gt; 0 for x in [1, 2]))   # True True</code></pre>
+      </figure>
+
+      <h3>生成器函数：用 yield 写迭代器</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">generator_demo.py</span><span class="tag">可运行</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>def count_down(n):
+    """每次 yield 一个值，函数暂停在这里，下次 next() 从暂停处继续。"""
+    while n &gt; 0:
+        yield n          # 产出一个值并挂起
+        n -= 1
+    # 函数结束时自动抛 StopIteration
+
+for x in count_down(5):
+    print(x, end=" ")
+print()                  # 5 4 3 2 1
+
+# 生成器是惰性的：只有 next() 时才执行，所以能表示无限序列
+def fib():
+    a, b = 0, 1
+    while True:          # 无限循环，但不会卡死
+        yield a
+        a, b = b, a + b
+
+g = fib()
+print([next(g) for _ in range(10)])   # [0, 1, 1, 2, 3, 5, 8, 13, 21, 34]
+
+# 生成器被 for 消费完就不能再用
+print(list(g)[:3])      # 还能继续往下取（因为之前只取 10 个）
+
+# 用生成器处理"超大文件"：内存只占一行
+def read_nonempty(path):
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if line:
+                yield line
+
+# 生成器流水线：过滤 -> 转换 -> 汇总，全程不建中间列表
+nums = range(1000000)
+pipeline = (x * x for x in nums if x % 2 == 0)
+print(next(pipeline))                  # 0</code></pre>
+      </figure>
+
+      <div class="output">5 4 3 2 1 
+[0, 1, 1, 2, 3, 5, 8, 13, 21, 34]
+[55, 89, 144]
+0</div>
+
+      <div class="note">
+        <div class="hd">生成器在 AI Infra 里的位置</div>
+        <p><strong>数据加载</strong>：数据集有几百万样本，不可能一次读进内存——用生成器/迭代器按需 yield batch。PyTorch 的 <code>DataLoader</code>、HuggingFace 的 <code>iter(dataset)</code> 都是这个思路。</p>
+        <p><strong>流式推理</strong>：vLLM 的 <code>generate()</code> / OpenAI 的 stream 模式逐 token yield，前端才能看到字一个个蹦出来。你之后写推理服务时一定绕不开。</p>
+      </div>
+    </section>
+
+    <section id="s8">
+      <h2><span class="sec-num">2.8</span>深浅拷贝</h2>
+
+      <p>第 1 章讲过「<code>b = a</code> 不拷贝」。那怎么拷贝？这里有<strong>三种程度</strong>：</p>
+
+      <figure class="code">
+        <figcaption><span class="code-file">copy_demo.py</span><span class="tag">可运行</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>import copy
+
+a = [[1, 2], [3, 4]]
+
+# ① 直接赋值：同一个对象
+b = a
+
+# ② 浅拷贝：外层是新列表，内层还是共享的
+c = a.copy()
+c.append([5, 6])         # 改外层：不影响 a
+c[0].append(99)          # 改内层：影响 a！
+print("a =", a)          # [[1, 2, 99], [3, 4]]
+print("c =", c)          # [[1, 2, 99], [3, 4], [5, 6]]
+
+# ③ 深拷贝：递归复制所有层级
+d = copy.deepcopy(a)
+d[0].append(100)
+print("改深拷贝后 a =", a)     # 不受影响
+print("d =", d)
+
+# 浅拷贝的其他写法：list(a)、a[:]、copy.copy(a)
+# 对于嵌套结构，一定要 deepcopy 或者干脆重新构造
+
+# 记住：NumPy 数组的 .copy() 是深拷贝行为，但切片是视图！</code></pre>
+      </figure>
+
+      <pre class="diagram"><span class="hl">浅拷贝 vs 深拷贝</span>
+
+  原结构 a ──▶ [ 外层list ] ──▶ [ 内层list A: 1,2 ]
+                     │
+                     └──▶ [ 内层list B: 3,4 ]
+
+  浅拷贝 c = a.copy()：只复制"外层list"，内层还是同一份
+  深拷贝 d = deepcopy(a)：连内层list 都重新造
+
+  <span class="hl">判断</span>：如果你会改"内层元素"，就必须 deepcopy 或者重新构造</pre>
+    </section>
+
+    <section id="s9">
+      <h2><span class="sec-num">2.9</span>排序与 key 函数</h2>
+
+      <figure class="code">
+        <figcaption><span class="code-file">sort_demo.py</span><span class="tag">可运行</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>nums = [5, 2, 9, 1]
+
+print(sorted(nums))              # [1, 2, 5, 9]   不改原列表
+print(sorted(nums, reverse=True))# [9, 5, 2, 1]
+print(nums)                      # [5, 2, 9, 1]
+
+# key 函数：按什么排序
+words = ["apple", "Banana", "cherry", "date"]
+print(sorted(words))                          # 大写字母 ASCII 在前
+print(sorted(words, key=len))                 # 按长度
+print(sorted(words, key=str.lower))           # 忽略大小写
+
+# 元组排序：多关键字
+students = [("alice", 90), ("bob", 95), ("carol", 90)]
+print(sorted(students, key=lambda s: (-s[1], s[0])))   # 分数降序，名字升序
+
+# 字典按 value 排序
+scores = {"alice": 90, "bob": 95, "carol": 88}
+print(sorted(scores.items(), key=lambda kv: kv[1], reverse=True))
+# [('bob', 95), ('alice', 90), ('carol', 88)]
+
+# 稳定排序：相等元素保持原相对顺序
+pairs = [(2, "b"), (1, "a"), (2, "a")]
+print(sorted(pairs))          # 默认按元组字典序：先第一个，相等再第二个
+
+# 反向排序并保留稳定
+print(sorted(pairs, key=lambda p: p[0], reverse=True))</code></pre>
+      </figure>
+
+      <div class="output">[1, 2, 5, 9]
+[9, 5, 2, 1]
+[5, 2, 9, 1]
+['Banana', 'apple', 'cherry', 'date']
+['date', 'apple', 'Banana', 'cherry']
+['apple', 'Banana', 'cherry', 'date']
+[('bob', 95), ('alice', 90), ('carol', 90)]
+[('bob', 95), ('alice', 90), ('carol', 88)]
+[(1, 'a'), (2, 'a'), (2, 'b')]
+[(2, 'b'), (2, 'a'), (1, 'a')]</div>
+
+      <div class="tip">
+        <div class="hd">key 必须是"接受一个参数返回一个可比较值"的函数</div>
+        <p><code>key=lambda x: ...</code> 是最常见写法。也可以传 <code>str.lower</code>、<code>len</code>、<code>operator.itemgetter(1)</code>。<br>
+        记住：<code>key</code> 只在排序时调用一次（每个元素一次），所以它不慢。</p>
+      </div>
+    </section>
+
+    <section id="ex">
+      <h2><span class="sec-num">2.10</span>练习（9 题）</h2>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv">入门</span>第 1 题：列表去重保序</div>
+        <div class="ex-body">
+          <p>给一个列表，去掉重复元素且<strong>保持原顺序</strong>。要求不用 <code>set</code>（因为 set 会乱序），写出两种写法。</p>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <figure class="code">
+              <figcaption><span class="code-file">ex01.py</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>nums = [3, 1, 3, 2, 1, 4, 2]
+
+# 写法一：用 dict.fromkeys（dict 3.7+ 保留插入顺序）
+# 注意理解：这利用了 dict 的顺序保证，实际常用写法
+uniq1 = list(dict.fromkeys(nums))
+print(uniq1)                 # [3, 1, 2, 4]
+
+# 写法二：手动维护 seen 集合
+seen = set()
+uniq2 = []
+for x in nums:
+    if x not in seen:
+        seen.add(x)
+        uniq2.append(x)
+print(uniq2)
+
+# 写法三：推导式 + 计数（O(n^2)，仅演示不推荐）
+uniq3 = [x for i, x in enumerate(nums) if x not in nums[:i]]
+print(uniq3)</code></pre>
+            </figure>
+            <p><strong>考点</strong>：<code>set</code> 最快但丢顺序；<code>dict.fromkeys</code> 既保序又 O(n)；手动 seen 集合最直观。<strong>三种都要能写出来。</strong></p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv">入门</span>第 2 题：词汇统计</div>
+        <div class="ex-body">
+          <p>给一段文本字符串，按空格切词并转小写，用 dict 统计每个词出现次数，输出出现次数最多的 3 个词。</p>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <figure class="code">
+              <figcaption><span class="code-file">ex02.py</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>text = "the quick brown fox jumps over the lazy dog the fox"
+words = text.lower().split()
+
+freq = {}
+for w in words:
+    freq[w] = freq.get(w, 0) + 1
+
+top3 = sorted(freq.items(), key=lambda kv: (-kv[1], kv[0]))[:3]
+for w, c in top3:
+    print(f"{w}: {c}")</code></pre>
+            </figure>
+            <p><strong>考点</strong>：<code>freq.get(w, 0) + 1</code> 计数模板；<code>sorted</code> + key 对 dict items 排序；<code>-kv[1]</code> 实现降序。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv">入门</span>第 3 题：推导式改写</div>
+        <div class="ex-body">
+          <p>把下面循环改成推导式（两处）：① 生成 1~20 中所有能被 3 整除的数的平方；② 把字典 <code>{"a": 1, "b": 2, "c": 3}</code> 变成 <code>{"A": 2, "B": 4, "C": 6}</code>。</p>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <figure class="code">
+              <figcaption><span class="code-file">ex03.py</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>squares = [x * x for x in range(1, 21) if x % 3 == 0]
+print(squares)
+
+d = {"a": 1, "b": 2, "c": 3}
+doubled = {k.upper(): v * 2 for k, v in d.items()}
+print(doubled)</code></pre>
+            </figure>
+            <div class="output">[9, 36, 81, 144, 225, 324]
+{'A': 2, 'B': 4, 'C': 6}</div>
+            <p><strong>考点</strong>：列表推导式的 <code>if</code> 放末尾（过滤）；字典推导式用 <code>k: v</code> 形式，<code>items()</code> 解包。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv mid">中等</span>第 4 题：生成器实现 Fibonacci</div>
+        <div class="ex-body">
+          <p>写一个生成器 <code>fib(n)</code>，产出前 n 个斐波那契数。再写一个 <code>even_fib_sum(n)</code>，用生成器表达式求出前 n 个里偶数的和。</p>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <figure class="code">
+              <figcaption><span class="code-file">ex04.py</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>def fib(n):
+    a, b = 0, 1
+    for _ in range(n):
+        yield a
+        a, b = b, a + b
+
+print(list(fib(10)))
+
+def even_fib_sum(n):
+    return sum(x for x in fib(n) if x % 2 == 0)
+
+print(even_fib_sum(10))    # 0+2+8+34 = 44</code></pre>
+            </figure>
+            <div class="output">[0, 1, 1, 2, 3, 5, 8, 13, 21, 34]
+44</div>
+            <p><strong>考点</strong>：<code>a, b = b, a + b</code> 是 Python 的交换写法；生成器表达式可直接作为 <code>sum</code> 的参数，避免创建中间列表。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv mid">中等</span>第 5 题：二维矩阵转置</div>
+        <div class="ex-body">
+          <p>不用 NumPy，用列表推导式实现矩阵转置。<code>[[1,2,3],[4,5,6]]</code> → <code>[[1,4],[2,5],[3,6]]</code>。</p>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <figure class="code">
+              <figcaption><span class="code-file">ex05.py</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>matrix = [[1, 2, 3], [4, 5, 6]]
+
+transposed = [[row[i] for row in matrix] for i in range(len(matrix[0]))]
+print(transposed)
+# [[1, 4], [2, 5], [3, 6]]
+
+# 另一种写法：zip(*matrix)
+print([list(col) for col in zip(*matrix)])</code></pre>
+            </figure>
+            <p><strong>考点</strong>：<code>zip(*matrix)</code> 是 Python 里经典的「转置」技巧（把行当参数拆开，再 zip）。这个写法在后面看到别人的代码时别认不出来。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv mid">中等</span>第 6 题：浅拷贝 bug 排查</div>
+        <div class="ex-body">
+          <p>下面代码想创建一个 3×3 的棋盘，结果所有格子共用同一行。找原因并修复（两种方式）。</p>
+          <figure class="code">
+            <figcaption><span class="code-file">buggy.py</span><button class="copy" type="button">复制</button></figcaption>
+            <pre><code>board = [[0] * 3] * 3
+board[0][0] = 1
+print(board)
+# 输出：[[1, 0, 0], [1, 0, 0], [1, 0, 0]]  ← 三行都变了！</code></pre>
+          </figure>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <p><strong>原因</strong>：<code>[[0]*3] * 3</code> 是<strong>浅拷贝</strong>：三个元素指向同一个内层列表对象，改一行就是改全部。</p>
+            <figure class="code">
+              <figcaption><span class="code-file">fixed.py</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code># 方式一：推导式，每次创建新的内层列表
+board1 = [[0] * 3 for _ in range(3)]
+board1[0][0] = 1
+print(board1)        # [[1, 0, 0], [0, 0, 0], [0, 0, 0]]
+
+# 方式二：deepcopy（如果你已经有现成的模板）
+import copy
+board2 = copy.deepcopy([[0] * 3] * 3)
+board2[0][0] = 1
+print(board2)
+
+print(board1[0] is board1[1])   # False 不同对象
+print([[0] * 3] * 3 is [[0] * 3] * 3)  # False 但内部行相同</code></pre>
+            </figure>
+            <p><strong>考点</strong>：Python 里凡是「<code>[*] * n</code> 且元素可变」都要警惕。这个 bug 在 NumPy 里不会出现（因为 ndarray 是真正连续的数值内存），这也是为什么数值计算要用 NumPy。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv hard">较难</span>第 7 题：多关键字分组</div>
+        <div class="ex-body">
+          <p>给一组 <code>(name, department, salary)</code> 记录，按部门分组，每个部门内按薪资降序排序，输出结构为 <code>{department: [(name, salary), ...]}</code>。</p>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <figure class="code">
+              <figcaption><span class="code-file">ex07.py</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>employees = [
+    ("alice", "eng", 120),
+    ("bob", "eng", 100),
+    ("carol", "hr", 90),
+    ("dave", "hr", 110),
+    ("eve", "eng", 130),
+]
+
+groups = {}
+for name, dept, salary in employees:
+    groups.setdefault(dept, []).append((name, salary))
+
+for dept in groups:
+    groups[dept].sort(key=lambda item: item[1], reverse=True)
+
+for dept, members in groups.items():
+    print(dept, members)
+
+# 输出:
+# eng [('eve', 130), ('alice', 120), ('bob', 100)]
+# hr [('dave', 110), ('carol', 90)]</code></pre>
+            </figure>
+            <p><strong>考点</strong>：<code>setdefault(key, [])</code> 是「分组」的标准写法（key 不在就建列表）；比 <code>if k not in d: d[k] = []</code> 更短。也可以用 <code>collections.defaultdict(list)</code>。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv hard">较难</span>第 8 题：LRU 缓存用 OrderedDict</div>
+        <div class="ex-body">
+          <p>用 <code>collections.OrderedDict</code> 实现一个固定容量的 LRU 缓存：<code>get(key)</code> 返回 <code>None</code> 或值（命中时移到最新），<code>put(key, value)</code> 超容量时淘汰最久未使用的。</p>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <figure class="code">
+              <figcaption><span class="code-file">ex08.py</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>from collections import OrderedDict
+
+class LRUCache:
+    def __init__(self, capacity):
+        self.cap = capacity
+        self.data = OrderedDict()      # 头部是最久未使用，尾部是最新
+
+    def get(self, key):
+        if key not in self.data:
+            return None
+        self.data.move_to_end(key)     # 命中：移到最新
+        return self.data[key]
+
+    def put(self, key, value):
+        if key in self.data:
+            self.data.move_to_end(key)
+        self.data[key] = value
+        if len(self.data) &gt; self.cap:
+            self.data.popitem(last=False)   # 淘汰最老的
+
+c = LRUCache(2)
+c.put(1, 1)
+c.put(2, 2)
+print(c.get(1))     # 1
+c.put(3, 3)         # 淘汰 key 2
+print(c.get(2))     # None
+print(c.get(3))     # 3
+
+# 标准库更好：functools.lru_cache 一行搞定记忆化
+from functools import lru_cache
+
+@lru_cache(maxsize=128)
+def fib(n):
+    return n if n &lt; 2 else fib(n - 1) + fib(n - 2)
+
+print(fib(50))      # 12586269025，瞬间</code></pre>
+            </figure>
+            <p><strong>考点</strong>：<code>OrderedDict.move_to_end</code> + <code>popitem(last=False)</code> 是 O(1) 的 LRU 经典实现；更常用的是 <code>functools.lru_cache</code> 装饰器（第 4 章讲装饰器）。<br>vLLM 的 KV cache block 管理就是「哈希表 + 双向链表」的 LRU，只是用 C++ 写的。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv hard">较难</span>第 9 题：Flatten 嵌套列表</div>
+        <div class="ex-body">
+          <p>把任意深度的嵌套列表展平成一维。<code>[1, [2, [3, [4]], 5]]</code> → <code>[1, 2, 3, 4, 5]</code>。要求用生成器递归实现（<code>yield from</code>）。</p>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <figure class="code">
+              <figcaption><span class="code-file">ex09.py</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>def flatten(items):
+    for item in items:
+        if isinstance(item, list):
+            yield from flatten(item)    # 递归展开子列表
+        else:
+            yield item
+
+data = [1, [2, [3, [4]], 5], [[6]]]
+print(list(flatten(data)))              # [1, 2, 3, 4, 5, 6]
+
+# 只展平一层：用推导式或 itertools.chain
+import itertools
+print(list(itertools.chain.from_iterable([[1, 2], [3], [4, 5]])))</code></pre>
+            </figure>
+            <p><strong>考点</strong>：<code>yield from</code> 把子生成器委托出去；<code>isinstance(item, list)</code> 判断类型；<code>itertools.chain.from_iterable</code> 是「展平一层」的标准库做法。<br>递归深度过大时可能触发 <code>RecursionError</code>（默认 1000 层），这是真实工程要用迭代替代递归的原因。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="note">
+        <div class="hd">本章通过标准</div>
+        <p>能解释 list/dict/set 的查找复杂度及原因；知道 <code>list.insert(0)</code> 为什么慢、该用什么替代；<br>
+        能写出生成器和生成器表达式并解释「惰性」；能说清浅拷贝和深拷贝区别；<br>
+        独立完成第 4 题、第 6 题、第 8 题。</p>
+      </div>
+
+      <div class="pager">
+        <a href="./ch01-basics.html">
+          <span class="dir">← 上一章</span>
+          <span class="ttl">第 1 章 · 语言基础</span>
+        </a>
+        <a class="next" href="./ch03-oop.html">
+          <span class="dir">下一章 →</span>
+          <span class="ttl">第 3 章 · 类与对象</span>
+        </a>
+      </div>
+    </section>
+
+  </main>
+</div>
+
+<footer class="page-foot">
+  Python 快速入门 · 第 2 章 · 配套源码 <code>code/ch02_data.py</code>
+</footer>
+
+<script src="./assets/app.js"></script>
+</body>
+</html>
