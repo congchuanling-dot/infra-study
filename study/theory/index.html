@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>AI Infra 算法与理论 · 35 节动手教程（含 Transformer 全解析）</title>
+<title>AI Infra 算法与理论 · 41 节动手教程（Transformer + ML/DL 全解析）</title>
 <link rel="stylesheet" href="./assets/style.css">
 </head>
 <body>
@@ -15,6 +15,7 @@
       <a href="#part-a">A 数学</a>
       <a href="#part-b">B 模型</a>
       <a href="#part-t">T Transformer</a>
+      <a href="#part-m">M ML/DL</a>
       <a href="#part-c">C 系统</a>
       <a href="#part-d">D 手撕</a>
       <a href="#cheatsheet">速查</a>
@@ -24,15 +25,15 @@
 </header>
 
 <div class="hero">
-  <div class="kicker">AI Infra Theory · 35 Guided Lessons · Transformer Deep Dive</div>
+  <div class="kicker">AI Infra Theory · 41 Guided Lessons · Transformer + ML/DL</div>
   <h1>算法与理论：<span class="grad">每节只做成一件事</span></h1>
   <p class="lede">
-    这不是一本用来“读完”的资料，而是一套 35 节的自学教程（含 10 节 Transformer 架构专题）。每节先给<strong>完整的知识讲解</strong>：把概念定义、公式推导、手算例子和常见误区一次讲透，目标是读完这一节不需要再查其他资料；讲解之后是一步一步的动手环节，每一步都有可运行代码、真实输出检查点和排查提示；最后的练习先让你自己写，再对答案。学完这本手册，你应该能算清显存与吞吐账，能白板手写 attention、softmax、LRU，并说清每一步为什么这样做。Part T 会把 Transformer 从分词、位置编码、Block、注意力变体到现代 LLM 参数账、MoE 与长上下文完整拆一遍。
+    这不是一本用来“读完”的资料，而是一套 41 节的自学教程（含 10 节 Transformer 架构专题和 6 节 ML/DL 基础补全）。每节先给<strong>完整的知识讲解</strong>：把概念定义、公式推导、手算例子和常见误区一次讲透，目标是读完这一节不需要再查其他资料；讲解之后是一步一步的动手环节，每一步都有可运行代码、真实输出检查点和排查提示；最后的练习先让你自己写，再对答案。学完这本手册，你应该能算清显存与吞吐账，能白板手写 attention、softmax、LRU，并说清每一步为什么这样做。Part T 会把 Transformer 从分词、位置编码、Block、注意力变体到现代 LLM 参数账、MoE 与长上下文完整拆一遍；Part M 再补全 MLP/反向传播、CNN/RNN/ViT、评价指标、RLHF/PPO/GRPO、Scaling Law 与数据工程、生成模型基础。
   </p>
   <div class="hero-meta">
-    <span class="chip">35 节 <strong>A 数学 / B 模型 / T Transformer / C 系统 / D 手撕</strong></span>
+    <span class="chip">41 节 <strong>A 数学 / B 模型 / T Transformer / M ML-DL / C 系统 / D 手撕</strong></span>
     <span class="chip">每节 <strong>完整知识讲解 + 手算推导</strong></span>
-    <span class="chip">56 个示例 <strong>本机可跑、输出已实测</strong></span>
+    <span class="chip">63 个示例 <strong>本机可跑、输出已实测</strong></span>
     <span class="chip">每步带 <strong>检查点 + 排查提示</strong></span>
     <span class="chip">末尾附 <strong>速查卡 · 公式与数字</strong></span>
   </div>
@@ -68,6 +69,12 @@
     <a href="#t8">T8 · 现代 LLM Block 组装与参数账</a>
     <a href="#t9">T9 · 三大家族与训练目标：BERT / GPT / T5</a>
     <a href="#t10">T10 · MoE 与长上下文扩展</a>
+    <a href="#m1">M1 · 深度学习基础：MLP 与反向传播</a>
+    <a href="#m2">M2 · CNN / RNN / LSTM / ViT 速览</a>
+    <a href="#m3">M3 · 评价指标与实验方法</a>
+    <a href="#m4">M4 · RLHF 与对齐：PPO / GRPO / DPO</a>
+    <a href="#m5">M5 · LLM 训练全流程与 Scaling Law</a>
+    <a href="#m6">M6 · 生成模型：VAE / GAN / Diffusion / DiT</a>
     <a href="#c1">C1 · Roofline：估算 decode 吞吐上限</a>
     <a href="#c2">C2 · GPU 执行模型：warp 与合并访存</a>
     <a href="#c3">C3 · 集合通信：AllReduce 与扩展效率</a>
@@ -103,7 +110,7 @@
       </div>
 
       <p>
-        先明确终点，再决定怎么走。学完这本手册，你应该能独立完成下面五件事——它们也是每一部分的“过关标准”：
+        先明确终点，再决定怎么走。学完这本手册，你应该能独立完成下面六件事——它们也是每一部分的“过关标准”：
       </p>
 
       <ol class="steps">
@@ -112,6 +119,7 @@
         <li><strong>手写五个函数：</strong>不看资料写出 softmax、LayerNorm/RMSNorm、缩放因果注意力、top-k 采样和 LRU，并说出数值稳定、边界和复杂度。</li>
         <li><strong>验证自己的工作：</strong>用 fp32 参考实现 + <code>allclose</code> 对拍正确性，用 warmup + 多次重复计时报告性能，而不是说“我跑通了”。</li>
         <li><strong>拆解一个完整 Transformer：</strong>说清 tokenization、位置编码、Block（注意力 + MLP + 残差 + 归一化）的每个细节，解释 MHA/MQA/GQA/MLA、Pre-LN/Post-LN、SwiGLU、RoPE、三类架构与训练目标、MoE 和长上下文扩展，并能按一份 config 精确算出参数量和显存。</li>
+        <li><strong>补齐 ML/DL 全景与训练方法：</strong>手推两层 MLP 反向传播；算 CNN/ViT 成本并说清 RNN/LSTM/Transformer 的取舍；正确使用分类/回归/LLM 评价指标；讲清 RLHF/PPO/GRPO/DPO 全流程与显存；用 <code>C≈6ND</code> 和 Chinchilla 做训练预算；理解 VAE/GAN/Diffusion/DiT 与多模态推理优化。</li>
       </ol>
 
       <h3>开始前，先做完这个自检</h3>
@@ -4425,6 +4433,957 @@ print("滑动窗口掩码(T=6,w=2):\n", win_mask.astype(int))</code></pre>
     </section>
 
 
+    <section id="part-m">
+      <h2>Part M · 机器学习与深度学习基础补全：从 MLP 到对齐、Scaling 与生成模型</h2>
+      <p>
+        前面 A、B、T 板块已经覆盖了数学地基、训练概念和 Transformer 架构，但还缺少几块 ML/DL 面试与工程里常被追问的背景：两层 MLP 的反向传播怎么手推、CNN/RNN/LSTM/ViT 的基本原理与成本怎么算、分类/回归/LLM 的评价指标和实验方法、RLHF 从 PPO 到 GRPO 的全流程、LLM 预训练到对齐的训练流水线与 Scaling Law、以及扩散模型/多模态的基础。M 部分用 6 节把这些补齐，仍然保持“完整知识讲解 + 可运行示例 + 检查点 + 练习”的标准；传统 ML 算法（SVM/决策树/GBDT/k-means/PCA）以速查表形式放在速查卡里，不单独写长篇。
+      </p>
+      <p><strong>阶段过关标准：</strong>手推两层 MLP 的梯度并数值对拍；能算卷积输出尺寸/参数量/FLOPs、ViT token 数；看到二分类结果能算 accuracy/precision/recall/F1，解释 pass@k 和 PPL；能讲清 RLHF 流程与 PPO/GRPO/DPO 区别、各自显存构成；能用 <code>C≈6ND</code> 和 Chinchilla 的 <code>D≈20N</code> 做训练预算估算；能说出 VAE/GAN/Diffusion/DiT 与扩散模型推理优化手段。</p>
+    </section>
+
+    <section id="m1">
+      <h2><span class="sec-num">M1</span>深度学习基础：MLP、反向传播与训练循环的完整手写</h2>
+
+      <div class="goal">
+        <div class="g-item"><span class="g-label">学完你能</span><p>手推并手写两层 MLP 的前向、反向传播和梯度下降；解释为什么需要激活函数；说清 MSE/BCE/交叉熵分别配什么输出；算清 MLP 参数量、FLOPs 和激活显存。</p></div>
+        <div class="g-item"><span class="g-label">前置</span><p>A1 的矩阵乘与形状；A3 的导数与梯度下降；B1 的过拟合概念。</p></div>
+        <div class="g-item"><span class="g-label">本节产出</span><p>一个纯 NumPy 的两层 MLP 训练 XOR（loss 从 0.6968 降到 0.0007、准确率 100%），并通过数值梯度对拍。</p></div>
+      </div>
+
+      <div class="warmup">
+        <div class="hd">开始前先猜</div>
+        <p>如果把两层全连接直接叠起来（第一层 <code>W1</code>、第二层 <code>W2</code>），中间不加任何激活函数，它能学会 XOR 这种非线性分类吗？为什么？</p>
+        <details class="answer">
+          <summary>看答案</summary>
+          <p>不能。两层线性变换复合后仍是线性变换：<code>(xW1)W2 = x(W1W2)</code>，等价于一个单层线性模型，无法画出 XOR 需要的非线性决策边界。所以隐藏层之间必须插入逐元素的非线性激活函数（如 tanh/ReLU/GELU），模型才具备非线性表达能力。</p>
+        </details>
+      </div>
+
+      <div class="lecture">
+        <h3>知识讲解：多层感知机、反向传播和训练循环的每个细节</h3>
+
+        <h4>1. 从线性模型到 MLP：为什么需要隐藏层和激活函数</h4>
+        <p>
+          单个线性模型是 <code>y = xW + b</code>，只能表达线性关系。多层感知机（MLP，Multilayer Perceptron）把多个线性层堆叠起来，并在层与层之间插入<strong>逐元素非线性激活函数</strong> σ：<code>H = σ(XW1 + b1)</code>，<code>logits = HW2 + b2</code>。输入 X 形状 <code>(N, d_in)</code>（N 条样本、每条 d_in 维），W1 形状 <code>(d_in, H_dim)</code>，b1 形状 <code>(H_dim,)</code>，得到隐藏层 <code>H</code> 形状 <code>(N, H_dim)</code>；再过第二层 W2 形状 <code>(H_dim, d_out)</code> 和 b2，得到输出 <code>(N, d_out)</code>。如果没有激活函数，多个线性层相乘仍然是线性层；有了非线性，隐藏层可以先学习一组中间特征（比如 XOR 需要检测“x1 和 x2 是否不同”），输出层再把这些特征组合起来。
+        </p>
+        <p>
+          万能逼近定理的直觉是：只要隐藏层足够宽并且使用合适的非线性激活，MLP 可以逼近很复杂的连续函数；但在实际中“足够宽”会把参数量和计算量推得很高，所以深度、宽度、数据量和任务匹配才是关键。对 Infra 来说，更重要的是看清每层的矩阵形状和参数量：<code>W1</code> 有 <code>d_in×H_dim</code> 个参数、<code>b1</code> 有 <code>H_dim</code> 个；<code>W2</code> 有 <code>H_dim×d_out</code>、<code>b2</code> 有 <code>d_out</code>；激活函数没有参数，但每个中间值都要存一份激活给反向传播用。
+        </p>
+
+        <h4>2. 常见激活函数：形式、范围、导数和问题</h4>
+        <p>
+          <strong>Sigmoid：</strong><code>σ(z)=1/(1+e^{-z})</code>，把任意实数压到 (0,1)，常用于二分类输出表示概率；但输入很大或很小时导数接近 0（饱和），深层连乘会梯度消失，而且输出不是零中心。<strong>Tanh：</strong><code>tanh(z)=(e^z-e^{-z})/(e^z+e^{-z})</code>，范围 (-1,1)、零中心，比 sigmoid 好一些，但在两端同样饱和，导数 <code>1-tanh²(z)</code> 最大为 1、在 |z| 大时接近 0。<strong>ReLU：</strong><code>max(0,z)</code>，正区间导数恒为 1、计算最快，缓解正区梯度消失；负区间输出和梯度都是 0，如果某个神经元长期收到负输入会“死亡”（不再更新）。<strong>GELU：</strong>平滑版 ReLU，<code>0.5z(1+tanh(√(2/π)(z+0.044715z³)))</code>，在 0 附近光滑、负区有小的负值；<strong>SiLU/Swish：</strong><code>z·sigmoid(z)</code>，同样平滑。现代 Transformer 的 FFN 常用 SwiGLU（T5）；通用 MLP 常见 ReLU/GELU/ReLU 变体。选择时要考虑：是否饱和、梯度是否好传、计算成本、输出是否零中心。
+        </p>
+        <p>
+          还要区分隐藏层激活和<strong>输出层激活</strong>：回归任务输出是任意实数，输出层通常不加激活（线性输出），损失用 MSE；二分类输出要表示概率，用单个 logit 加 sigmoid（或两个输出加 softmax），损失用二元交叉熵 BCE / 交叉熵；多分类用 d_out 个 logits 加 softmax，损失用交叉熵 CE。激活和损失是配套的：sigmoid + BCE、softmax + CE 的梯度形式都特别简洁，不会在饱和区出现额外退化（见下一节的推导）。
+        </p>
+
+        <h4>3. 三种常见损失函数</h4>
+        <p>
+          <strong>均方误差 MSE</strong>（回归）：<code>L = (1/N)Σ_i Σ_j (ŷ_ij - y_ij)²</code>，对大误差平方放大，输出单位与目标平方同量级；如果输出是线性层，<code>∂L/∂z = 2(ŷ-y)/N</code>，梯度大小与误差成正比。
+        </p>
+        <p>
+          <strong>二元交叉熵 BCE</strong>（二分类/多标签）：对每个样本标签 y∈{0,1}、预测概率 p=σ(z)，<code>L = -(1/N)Σ_i [y_i log p_i + (1-y_i) log(1-p_i)]</code>。把 p=σ(z) 代入并对 logit z 求导，链式法则会把 sigmoid 的导数约掉，得到非常干净的结果：<code>∂L/∂z_i = (p_i - y_i)/N</code>（见下节推导）。这就是为什么二分类代码通常直接对 logits 用 <code>BCEWithLogitsLoss</code>，既数值稳定（内部用 log-sum-exp 避免 log0）又梯度简洁。
+        </p>
+        <p>
+          <strong>多分类交叉熵 CE</strong>：输出 K 个 logits z，softmax 得到概率 <code>p_k = e^{z_k}/Σ_j e^{z_j}</code>，真实标签是 one-hot y（只有正确类为 1）。<code>L = -(1/N)Σ_i log p_{i, y_i}</code>。对 logits 求导的结果同样简洁：<code>∂L/∂z_k = (p_k - y_k)/N</code>，也就是“预测概率减真实 one-hot”；预测错误时梯度大，预测正确时梯度小。
+        </p>
+
+        <h4>4. 两层 MLP 的反向传播推导（面试必会）</h4>
+        <p>
+          以二分类为例：输入 <code>X (N×d_in)</code>，第一层 <code>Z1 = X W1 + b1</code>，隐藏激活 <code>A1 = tanh(Z1)</code>（形状 N×H），第二层 <code>Z2 = A1 W2 + b2</code>，输出概率 <code>p = σ(Z2)</code>，损失 <code>L = BCE(y, p)</code>。反向传播就是按链式法则从 loss 往回逐层算“损失对每个中间量的梯度”（上游梯度），并利用线性层的形状推出参数梯度：
+        </p>
+        <ol class="steps">
+          <li><strong>输出层梯度：</strong>已知 BCE + sigmoid 对 logits 的梯度 <code>dZ2 = (p - y) / N</code>，形状 (N, d_out)。这一步是整套推导的起点（sigmoid 导数和 BCE 的 1/p 相互抵消，避免写错）。</li>
+          <li><strong>第二层参数梯度：</strong><code>Z2 = A1 W2 + b2</code>，所以 <code>dW2 = A1ᵀ @ dZ2</code>（形状 H×d_out，与 W2 一致），<code>db2 = sum(dZ2, axis=0)</code>（形状 d_out）。验证形状：矩阵乘 (H,N)@(N,d_out)→(H,d_out)。</li>
+          <li><strong>传给隐藏层的梯度：</strong><code>dA1 = dZ2 @ W2ᵀ</code>，形状 (N,H)。意义是“每个隐藏激活对 loss 的影响”。</li>
+          <li><strong>穿过激活函数：</strong>逐元素乘局部导数 <code>dZ1 = dA1 * tanh'(Z1)</code>，而 <code>tanh'(z)=1-tanh²(z)=1-A1²</code>，形状仍 (N,H)。如果激活是 ReLU，则导数是 <code>Z1 > 0</code> 时为 1、否则为 0（乘以 mask）。</li>
+          <li><strong>第一层参数梯度：</strong><code>dW1 = Xᵀ @ dZ1</code>（d_in×H），<code>db1 = sum(dZ1, axis=0)</code>（H）。</li>
+        </ol>
+        <p>
+          这套推导的核心是：<strong>矩阵乘的梯度公式</strong>（<code>Z = A W</code> 时 <code>dW = Aᵀ dZ</code>、<code>dA = dZ Wᵀ</code>）加上<strong>逐元素激活的导数</strong>。多层网络就重复“线性层反向 → 激活函数反向 → 再传给上一层”直到输入。注意所有梯度矩阵的形状必须和对应参数/输入形状一致，这是检查反向传播是否写错的最快方法；再用数值梯度对拍（把某个参数加一点点看 loss 变化，和解析梯度比较）做最终确认。
+        </p>
+
+        <h4>5. 训练循环：前向、反向、更新和迭代</h4>
+        <p>
+          一个完整训练循环包含：① 参数随机初始化（不能全 0，否则同层神经元对称，无法打破对称性；常用 Xavier/He 或小高斯）；② 取一个 batch 的输入 X 和标签 y（随机打乱数据）；③ 前向计算输出和 loss；④ 反向计算梯度；⑤ 用优化器更新参数（最基础的 SGD：<code>θ ← θ - lr·grad</code>，也可换 Adam/AdamW）；⑥ 重复多个 epoch，每个 epoch 遍历所有 batch 一次。训练过程中要监控训练 loss、训练集/验证集指标，防止过拟合（B1）和梯度爆炸/消失（B4）；学习率太大可能发散，太小收敛慢；激活和梯度出现 NaN 要检查数值稳定（softmax 减最大值、除以概率加 eps、数据归一化）。
+        </p>
+        <p>
+          参数、FLOPs 和显存账：一个 <code>Linear(d_in, d_out)</code> 参数量 <code>d_in·d_out + d_out</code>，每样本前向计算量约 <code>2·d_in·d_out</code> FLOPs（乘加各算一次）；整个 MLP 的 FLOPs 约等于 <code>2 × 参数量 × 样本数</code>（激活函数和 bias 的加法量小，粗略估算可忽略）。反向传播的梯度存储和计算约是前向的 2 倍。显存除了权重和梯度（各与参数同形状），还要保存每层激活 Z1、A1 等用于反向（形状 N×H 等），这就是为什么 batch 和隐藏宽度增大时激活显存迅速增长；推理时不需要保存激活，所以推理显存远小于训练显存。
+        </p>
+      </div>
+
+      <h3>第 1 步 · 手写一个两层 MLP 训练 XOR，并做梯度和数值对拍</h3>
+
+      <p>
+        下面的脚本只用 NumPy，实现了 2→8→1 的两层 MLP：隐藏层 tanh，输出 sigmoid，损失 BCE，手写反向传播，SGD lr=1.0 训练 2000 步。训练数据是 XOR 的四个点：<code>[0,0]→0, [0,1]→1, [1,0]→1, [1,1]→0</code>。代码里还用数值梯度对拍 <code>dW1[0,0]</code>。运行前先预测：初始 loss 接近多少（二分类随机猜是 ln 2≈0.693）？训练后 acc 能到 1.0 吗？
+      </p>
+
+      <figure class="code">
+        <figcaption><span class="code-file">m1_mlp.py</span><span class="tag">可运行</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>import numpy as np
+
+# 玩具二分类：XOR 的 4 个点
+X = np.array([[0., 0.], [0., 1.], [1., 0.], [1., 1.]])
+y = np.array([[0.], [1.], [1.], [0.]])
+
+rng = np.random.default_rng(0)
+din, H, dout = 2, 8, 1
+W1 = rng.normal(0, 0.5, (din, H)); b1 = np.zeros((1, H))
+W2 = rng.normal(0, 0.5, (H, dout)); b2 = np.zeros((1, dout))
+
+def sigmoid(z):
+    return 1 / (1 + np.exp(-z))
+
+def forward(X):
+    Z1 = X @ W1 + b1
+    A1 = np.tanh(Z1)
+    logits = A1 @ W2 + b2
+    return Z1, A1, sigmoid(logits)
+
+def loss_and_grads(X, y):
+    Z1, A1, p = forward(X)
+    eps = 1e-9
+    loss = -np.mean(y * np.log(p + eps) + (1 - y) * np.log(1 - p + eps))
+    N = len(X)
+    dlogits = (p - y) / N            # BCE + sigmoid 对 logits 的梯度
+    dW2 = A1.T @ dlogits
+    db2 = dlogits.sum(0, keepdims=True)
+    dA1 = dlogits @ W2.T
+    dZ1 = dA1 * (1 - A1 ** 2)         # tanh 导数 = 1 - tanh^2
+    dW1 = X.T @ dZ1
+    db1 = dZ1.sum(0, keepdims=True)
+    return loss, (dW1, db1, dW2, db2)
+
+# 数值梯度对拍 dW1[0,0]
+loss0, grads = loss_and_grads(X, y)
+eps = 1e-5
+W1[0, 0] += eps
+loss_p, _ = loss_and_grads(X, y)
+W1[0, 0] -= eps
+num = (loss_p - loss0) / eps
+print("初始 loss:", round(float(loss0), 4),
+      " 解析 dW1[0,0]:", round(float(grads[0][0, 0]), 5),
+      " 数值:", round(float(num), 5))
+
+lr = 1.0
+for step in range(1, 2001):
+    loss, (dW1, db1, dW2, db2) = loss_and_grads(X, y)
+    W1 -= lr * dW1; b1 -= lr * db1
+    W2 -= lr * dW2; b2 -= lr * db2
+    if step in (1, 500, 2000):
+        _, _, p = forward(X)
+        acc = np.mean((p &gt; 0.5) == y)
+        print(f"step {step:4d}  loss={loss:.4f}  acc={acc:.2f}")
+_, _, p = forward(X)
+print("预测概率:", np.round(p.ravel(), 3))</code></pre>
+      </figure>
+
+      <div class="output">初始 loss: 0.6968  解析 dW1[0,0]: -0.00439  数值: -0.00439
+step    1  loss=0.6968  acc=0.50
+step  500  loss=0.0035  acc=1.00
+step 2000  loss=0.0007  acc=1.00
+预测概率: [0.    0.999 0.999 0.001]</div>
+
+      <div class="checkpoint"><span class="cp">检查点</span>初始 loss 约 0.6968，解析与数值梯度都为 <code>-0.00439</code>；训练后 loss 降到 0.0007、acc 1.00，预测概率 <code>[0,0.999,0.999,0.001]</code>。<strong>对不上怎么办：</strong>如果梯度对拍不一致，检查 <code>dlogits = (p-y)/N</code> 是否除了 N（BCE 是均值损失）、tanh 导数是否为 <code>1-A1**2</code>；如果 loss 不降或发散，检查 lr 是否太大/太小、是否忘了更新某个参数；如果 acc 一直 0.5，可能没有加非线性（用线性 forward）；如果出现 NaN，检查数据/激活尺度与 log 的 eps。</div>
+
+      <h3>第 2 步 · 算清 MLP 的参数量、FLOPs 和激活显存</h3>
+
+      <p>
+        再看一个更接近真实分类器的 MLP：输入 784 维（比如 28×28 图像展平）、隐藏层 256、输出 10 类、batch=64。下面的脚本算参数量、每样本前向 FLOPs、隐藏层激活占的显存（fp32），并复习 Linear(1536,8960) 的参数。运行前自己先算 <code>784×256</code> 和 <code>256×10</code>。
+      </p>
+
+      <figure class="code">
+        <figcaption><span class="code-file">m1_mlp_cost.py</span><span class="tag">可运行</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>din, H, dout = 784, 256, 10
+params = (din * H + H) + (H * dout + dout)
+flops_fwd = 2 * din * H + 2 * H * dout
+print("两层 MLP 参数:", params)
+print("每样本前向 FLOPs:", flops_fwd)
+
+batch = 64
+act_bytes = batch * H * 4 * 2          # Z1、A1 各一份 fp32
+print("batch=64 隐藏层激活显存约:", act_bytes, "字节 =", round(act_bytes / 1024, 1), "KB")
+
+in_dim, out_dim = 1536, 8960
+print("Linear(1536,8960) 参数:", in_dim * out_dim)</code></pre>
+      </figure>
+
+      <div class="output">两层 MLP 参数: 203530
+每样本前向 FLOPs: 406528
+batch=64 隐藏层激活显存约: 131072 字节 = 128.0 KB
+Linear(1536,8960) 参数: 13762560</div>
+
+      <div class="checkpoint"><span class="cp">检查点</span>参数 <code>203530</code>（=784×256+256+256×10+10）、每样本 FLOPs <code>406528</code>（=2×784×256+2×256×10）、激活显存 <code>128.0 KB</code>、Linear 参数 <code>13,762,560</code>。<strong>对不上怎么办：</strong>参数里漏了 bias 会少 266；FLOPs 忘了乘 2（乘加各算一次）会少一半；激活显存公式是 <code>batch × H × 4 字节 × 2 份</code>（Z1/A1），只算一份会得到 64KB。</div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv">练习</span>先改代码/手算再展开</div>
+        <div class="ex-body">
+          <ol class="tasks">
+            <li>把 <code>m1_mlp.py</code> 的隐藏层 <code>H</code> 从 8 改成 2，再训练：XOR 还能学会吗？为什么？把 <code>H</code> 改成 4 呢？</li>
+            <li>把隐藏激活 <code>tanh</code> 改成 <code>ReLU</code>（<code>A1 = np.maximum(Z1, 0)</code>，导数改成 <code>(Z1 &gt; 0).astype(float)</code>），重新训练并观察 loss；如果不好收敛，尝试调 lr 或步数。</li>
+            <li>手推一个 3→4→2 的两层 MLP（隐藏 ReLU、输出 softmax+CE）的 <code>dW2</code>、<code>dA1</code>、<code>dZ1</code>、<code>dW1</code> 的表达式和形状，并写出总参数量。</li>
+            <li>如果一个 MLP 输入 768、隐藏 3072、输出 768，batch=32、fp32 训练，权重+梯度+Adam 状态（按 16 字节/参数）和 <code>Z1</code> 激活各占多少 MB？</li>
+          </ol>
+          <details class="answer">
+            <summary>对答案与解析</summary>
+            <p><strong>①</strong> H=2 理论上 2 个带非线性隐藏单元可能刚好拟合 XOR（需要合适初始化和 lr），但通常更难训练/可能陷入局部；H=4 更容易稳定学到。说明隐藏层宽度影响表达能力，但非线性激活才是关键；如果宽度为 1 肯定学不了复杂非线性。</p>
+            <p><strong>②</strong> ReLU 版可以训练，但 ReLU 在负区梯度为 0，可能有死亡神经元，对初始化和 lr 更敏感；适当调小 lr（如 0.1～0.5）或增加步数通常能收敛到 acc=1.0。结论：不同激活的优化特性不同。</p>
+            <p><strong>③</strong> 设 <code>Z1=XW1+b1, A1=ReLU(Z1), Z2=A1W2+b2, p=softmax(Z2), L=CE</code>：<code>dZ2=(p-y)/N</code>（N×2）；<code>dW2=A1ᵀdZ2</code>（4×2）；<code>db2=sum(dZ2,0)</code>（2）；<code>dA1=dZ2 W2ᵀ</code>（N×4）；<code>dZ1=dA1*(Z1&gt;0)</code>（N×4）；<code>dW1=XᵀdZ1</code>（3×4）；<code>db1=sum(dZ1,0)</code>（4）。总参数 <code>3×4+4 + 4×2+2 = 12+4+8+2=26</code>。</p>
+            <p><strong>④</strong> 参数量 = <code>768×3072+3072 + 3072×768+768 = 2,359,296 + 2,359,296? 计算：768×3072=2,359,296；两项共 4,718,592；再加 bias 3072+768=3,840 → 4,722,432</code>。训练状态（16 字节/参数）约 <code>4,722,432×16/1e6≈75.6 MB</code>；Z1 激活 <code>32×3072×4 字节 ≈ 0.393 MB</code>（A1 再加一份，约 0.786MB）。如果按每层激活全保存，显存还包括更多中间值。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv">自测</span>合上页面口述</div>
+        <div class="ex-body">
+          <ol>
+            <li>写出两层 MLP（输入 d、隐藏 h、输出 k，隐藏 tanh、输出 sigmoid+BCE）的前向公式、参数量和各步反向传播公式。</li>
+            <li>为什么 sigmoid+BCE 和 softmax+CE 的梯度形式特别简单？与输出激活和损失的搭配有什么关系？</li>
+            <li>为什么多层叠加必须加激活函数？ReLU 相比 sigmoid/tanh 有什么优缺点？</li>
+          </ol>
+          <details class="answer">
+            <summary>查看答案与解析</summary>
+            <p><strong>①</strong> 前向：<code>Z1=XW1+b1</code>，<code>A1=tanh(Z1)</code>，<code>Z2=A1W2+b2</code>，<code>p=σ(Z2)</code>，<code>L=BCE(y,p)</code>。参数：<code>d·h+h + h·k+k</code>。反向：<code>dZ2=(p-y)/N</code>，<code>dW2=A1ᵀdZ2</code>，<code>db2=sum dZ2</code>，<code>dA1=dZ2W2ᵀ</code>，<code>dZ1=dA1*(1-A1²)</code>，<code>dW1=XᵀdZ1</code>，<code>db1=sum dZ1</code>。</p>
+            <p><strong>②</strong> sigmoid 的导数和 BCE 的 log 求导相互抵消，最终对 logit 的梯度是 <code>p-y</code>；softmax 加 CE 的雅可比也化简为 <code>p-y</code>。它们配合使梯度稳定、形式简洁、不会因饱和而出现额外梯度退化，所以分类任务通常用“logits+对应交叉熵损失”（框架内融合 log_softmax/BCEWithLogits）。</p>
+            <p><strong>③</strong> 线性变换的复合仍是线性变换，无法表达非线性边界；激活函数提供逐元素非线性。ReLU 计算简单、正区不饱和、梯度恒 1，训练快；缺点是负区梯度为 0 可能导致神经元死亡、输出非零中心；sigmoid/tanh 平滑但两端饱和、深层容易梯度消失。</p>
+          </details>
+        </div>
+      </div>
+
+      <p class="lesson-end"><strong>你现在能：</strong>手推两层 MLP 反向传播、写 NumPy 训练循环并通过数值梯度验证，也能算清参数/FLOPs/激活显存。下一节看其他经典深度学习结构：CNN、RNN/LSTM/GRU 和 ViT。</p>
+    </section>
+
+    <section id="m2">
+      <h2><span class="sec-num">M2</span>CNN / RNN / LSTM / ViT 速览：结构、成本与为什么 Transformer 赢了</h2>
+
+      <div class="goal">
+        <div class="g-item"><span class="g-label">学完你能</span><p>算卷积层输出尺寸、参数量和 FLOPs；解释卷积/池化/感受野；说清 RNN/LSTM/GRU 的串行与长依赖问题；算 ViT 的 patch token 数和 patch embedding 参数。</p></div>
+        <div class="g-item"><span class="g-label">前置</span><p>A1 的矩阵乘；T1/T4 的 Transformer；M1 的 MLP。</p></div>
+        <div class="g-item"><span class="g-label">本节产出</span><p>一张卷积/序列/视觉结构对比表 + 一次成本与 token 数计算。</p></div>
+      </div>
+
+      <div class="warmup">
+        <div class="hd">开始前先猜</div>
+        <p>输入图像 224×224×3，用一个 64 个 3×3 卷积核、步长 2、padding 1 的卷积层，输出特征图空间尺寸是多少？这个卷积层有多少参数？</p>
+        <details class="answer">
+          <summary>看答案</summary>
+          <p>输出尺寸 <code>floor((224+2×1-3)/2)+1 = 112</code>，所以是 112×112×64。参数量 = <code>3×3×3×64 + 64 = 1792</code>（每个卷积核 3×3×3 个权重 + 1 个偏置）。注意权重量和输入图像大小无关，这是卷积“权重共享”的特点。</p>
+        </details>
+      </div>
+
+      <div class="lecture">
+        <h3>知识讲解：CNN、RNN/LSTM/GRU 与 ViT 的核心机制和成本</h3>
+
+        <h4>1. CNN：局部连接、权重共享与卷积尺寸公式</h4>
+        <p>
+          卷积神经网络（CNN）为图像设计，利用了两个先验：<strong>局部性</strong>（图像中相邻像素关系大，远处关系弱）和<strong>平移不变性/权重共享</strong>（同一个特征（比如边缘）出现在图像不同位置时，检测它的卷积核应该是一样的）。一个卷积层用 <code>C_out</code> 个大小为 <code>K×K×C_in</code> 的卷积核在输入上滑动，每个位置做逐元素相乘再求和，得到一个输出通道的值。相比全连接层，卷积核只连接局部感受野、且同一卷积核在所有空间位置共享权重，参数量从“输入像素×输出通道”降为 <code>K×K×C_in×C_out</code>，大大减少参数并带来平移等变性。
+        </p>
+        <p>
+          输出空间尺寸公式：<code>H_out = floor((H_in + 2P - K)/S) + 1</code>，其中 K 是卷积核大小，P 是 padding（在四周补零的圈数），S 是 stride（滑动的步长）。例如 H_in=224、K=3、P=1、S=2 时 H_out=(224+2-3)//2+1=112。输出通道数等于卷积核个数 C_out；输出特征图大小为 <code>H_out×W_out×C_out</code>。卷积层参数量（含 bias）为 <code>K×K×C_in×C_out + C_out</code>；单样本前向 FLOPs（标准卷积）约 <code>2 × H_out×W_out × K×K×C_in×C_out</code>（每次乘加算 2 FLOPs，忽略 bias 加法）。depthwise separable convolution 等变体把空间卷积和通道卷积拆开，减少计算量。
+        </p>
+        <p>
+          <strong>池化（pooling）</strong>层对每个通道在局部窗口（如 2×2）取最大值（max pooling）或平均值（average pooling），没有可学习参数，用来降低特征图空间尺寸、增大后续层的感受野、提供一定平移不变性。<strong>感受野（receptive field）</strong>是输出中一个神经元能看到的原始输入区域大小；堆叠多个 3×3 卷积层，感受野会逐层扩大（大致每层增加 K-1 乘以之前步长），所以深层 CNN 能捕捉大范围甚至全局的上下文。经典 CNN 结构（LeNet、AlexNet、VGG、ResNet）通常是“卷积 → 激活（ReLU）→ 池化/归一化”交替堆叠，最后全局池化或展平接全连接分类头；ResNet 引入残差连接训练很深网络；现代还有 Depthwise Conv、MobileNet 等轻量化设计。
+        </p>
+
+        <h4>2. RNN / LSTM / GRU：为序列而生的循环结构</h4>
+        <p>
+          循环神经网络（RNN）处理序列时按时间步递推：在时刻 t，用当前输入 <code>x_t</code> 和上一时刻隐藏状态 <code>h_{t-1}</code> 更新 <code>h_t = tanh(W_h h_{t-1} + W_x x_t + b)</code>，输出 <code>y_t</code> 由 <code>h_t</code> 得到。同一个 W 在所有时间步共享，所以参数不随序列长度增长，也能处理变长输入。问题在于：一是<strong>必须按时间步串行计算</strong>，第 t 步依赖第 t-1 步，无法像 Transformer 那样一次并行算所有位置，GPU 利用率低、长序列训练慢；二是反向传播沿时间展开（BPTT），梯度要连乘每一步的循环雅可比矩阵，容易<strong>梯度消失/爆炸</strong>，长距离依赖难以学到（早期信息在 h_t 中反复被压缩/冲淡）。
+        </p>
+        <p>
+          <strong>LSTM（长短期记忆网络）</strong>引入细胞状态 <code>c_t</code> 和三个门：遗忘门 f 决定保留多少旧记忆，输入门 i 决定写入多少新信息，输出门 o 决定对外暴露多少；公式大致为 <code>c_t = f_t⊙c_{t-1} + i_t⊙g_t</code>、<code>h_t = o_t⊙tanh(c_t)</code>，门是输入和 h 的线性变换后接 sigmoid。因为细胞状态有一条加法更新路径，梯度可以沿这条路径较少衰减地传很远，缓解长依赖梯度消失。<strong>GRU</strong> 是简化版，把遗忘/输入合为更新门，再加重置门，参数更少、训练更快；效果与 LSTM 接近。双向 RNN 同时从左到右和从右到左跑再拼接，在编码器类任务中能利用双向上下文，但生成时仍需因果方向。RNN 也可作为编码器/解码器做 seq2seq（机器翻译等），但长句仍受瓶颈向量和信息衰减限制。
+        </p>
+
+        <h4>3. 为什么 Transformer 取代了 RNN/CNN 成为主流</h4>
+        <p>
+          对比三个方面：<strong>并行性</strong>——RNN 训练需要按 T 步串行，Transformer 的注意力可以用矩阵乘一次并行处理整段 T 个 token（训练时因果掩码保证不偷看未来），对 GPU/TPU 友好得多；<strong>依赖路径</strong>——RNN 中相隔很远的两个位置要经过 O(T) 次循环传递信息，Transformer 任意两个位置之间一层就能直接计算注意力，路径长度为 O(1)，长距离依赖更容易学；<strong>复杂度</strong>——RNN 每层约 O(T·d²) 计算、O(d) 状态，Transformer 注意力是 O(T²·d) 计算（序列很长时更贵），这是它换取并行与长程建模的代价，也是长上下文优化的重点。CNN 的局部卷积在图像上仍很有效（局部性先验适合视觉），但 ViT 用大规模数据也能用 Transformer 取得更好/相当的效果；实际中还有 CNN+Transformer 混合、滑动窗口、线性注意力、状态空间模型（Mamba）等折中方案。
+        </p>
+
+        <h4>4. ViT：把图像切成 patch 当 token</h4>
+        <p>
+          视觉 Transformer（Vision Transformer, ViT）把图像当作序列来处理：把 <code>H×W×C</code> 的图像划分成 <code>P×P</code> 的 patch 网格，一共 <code>(H/P)×(W/P)</code> 个 patch；每个 patch 展平成 <code>P×P×C</code> 的向量，通过一个线性层投影到 D 维，得到 token 向量；再加上可学习位置编码，并在序列最前面加一个可学习的 <code>[CLS]</code> token，然后直接送入标准的 Transformer Encoder。最后用 <code>[CLS]</code> 位置的输出（或池化所有 patch 输出）接分类头做图像分类。例如 224×224 图像、P=16 时有 14×14=196 个 patch，加 [CLS] 共 197 个 token；patch 嵌入层参数为 <code>P×P×3×D</code>（P=16,D=768 时 589,824）。ViT 没有 CNN 的局部卷积和平移先验，因此在小数据上不如 CNN，但在大数据上 scaling 很好；Swin Transformer 等引入窗口注意力（只在 local window 内做注意力并逐层合并）降低计算量并恢复层次结构；Diffusion Transformer（DiT，见 M6）把 U-Net 替换成对潜变量 patch 做 Transformer，外加时间步/类别条件注入（adaLN 等），在图像生成上效果很好。
+        </p>
+        <p>
+          需注意 ViT 的计算量和显存主要受 token 数 <code>T=(H/P)×(W/P)</code> 影响：分辨率翻倍，T 变 4 倍，自注意力 O(T²) 变成 16 倍；推理视觉模型时要关注输入分辨率、patch 大小、窗口大小和 token 数。对多模态 LLM，图像编码器（如 ViT）产出的视觉 token 会和文本 token 拼接或通过投影层送入 LLM，视觉 token 数量直接占上下文长度和 KV 预算。
+        </p>
+      </div>
+
+      <h3>第 1 步 · 算一遍卷积、ViT 和序列建模的成本</h3>
+
+      <p>
+        下面的脚本计算：一个 3→64、3×3、stride=2、pad=1 的卷积层输出尺寸、参数和 FLOPs；一个 224×224、patch=16、D=768 的 ViT 的 token 数与 patch 嵌入参数；以及长度 512 时 RNN 的串行步数、Transformer 依赖路径和注意力矩阵元素数。运行前对照公式自己算一遍。
+      </p>
+
+      <figure class="code">
+        <figcaption><span class="code-file">m2_arch_costs.py</span><span class="tag">可运行</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code># 1) 卷积：输入 224x224x3，64 个 3x3 卷积核，步长 2，padding 1
+H_in = W_in = 224; C_in = 3; C_out = 64; K = 3; S = 2; P = 1
+H_out = (H_in + 2 * P - K) // S + 1
+params = K * K * C_in * C_out + C_out
+flops = 2 * H_out * H_out * K * K * C_in * C_out
+print("Conv 输出尺寸:", (H_out, H_out), " 参数:", params, " 单样本 FLOPs:", flops)
+
+# 2) ViT：224x224 图像切成 16x16 patch，隐藏维度 768
+img, patch, D = 224, 16, 768
+n_tokens = (img // patch) ** 2 + 1      # +1 是 [CLS]
+patch_params = patch * patch * 3 * D
+print("ViT token 数(含 CLS):", n_tokens, " patch 嵌入参数:", patch_params)
+
+# 3) 序列建模对比：长度 T 的依赖路径与注意力规模
+T = 512
+print("RNN 串行步数:", T, " Transformer 单层最大依赖路径: 1",
+      " 注意力元素数:", T * T)</code></pre>
+      </figure>
+
+      <div class="output">Conv 输出尺寸: (112, 112)  参数: 1792  单样本 FLOPs: 43352064
+ViT token 数(含 CLS): 197  patch 嵌入参数: 589824
+RNN 串行步数: 512  Transformer 单层最大依赖路径: 1  注意力元素数: 262144</div>
+
+      <div class="checkpoint"><span class="cp">检查点</span>卷积输出 <code>(112,112)</code>、参数 <code>1792</code>、FLOPs <code>43,352,064</code>；ViT token 数 <code>197</code>、patch 嵌入参数 <code>589,824</code>；RNN 串行 512 步、注意力矩阵 <code>512×512=262144</code> 个元素。<strong>对不上怎么办：</strong>卷积输出尺寸用 <code>(H+2P-K)//S+1</code>，注意先除后取整再 +1，不要写成 <code>(H+2P)//S</code>；参数少 C_out 是漏了偏置；FLOPs 少乘 2 是忘了乘加各一次；ViT 的 <code>+1</code> 是 CLS token，patch 嵌入参数不含位置编码和 Transformer 层参数。</div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv">练习</span>先算再展开</div>
+        <div class="ex-body">
+          <ol class="tasks">
+            <li>把卷积改为 <code>K=5, S=1, P=2</code>，输出尺寸和参数量是多少？如果输入通道变成 16、输出通道 128，参数量变多少？</li>
+            <li>把 ViT 输入提高分辨率到 384×384（patch=16，D=768），token 数变成多少？自注意力计算量大约变成几倍？</li>
+            <li>RNN/LSTM/GRU 分别解决什么问题、还留下什么问题？为什么现在大语言模型基本都是 Transformer？至少说出两条原因。</li>
+            <li>一个多模态模型用 ViT-L/14（336×336 输入，patch=14）产生多少个视觉 patch token？会对 LLM 的上下文长度和显存有什么影响？</li>
+          </ol>
+          <details class="answer">
+            <summary>对答案与解析</summary>
+            <p><strong>①</strong> K=5,S=1,P=2：<code>H_out=(224+4-5)//1+1=224</code>，输出 224×224×64，参数 <code>5×5×3×64+64=4,864</code>；输入通道 16、输出 128、K=5 时参数 <code>5×5×16×128+128=51,328</code>。</p>
+            <p><strong>②</strong> 384/16=24，每边 24 个 patch，共 24²=576，加 CLS 为 577 个 token（约 2.93 倍于 197）；自注意力 O(T²) 约变成 (24/14)^4？这里按同一 patch=16 比较：分辨率增加 (384/224)^2≈2.94 倍 token，注意力计算变成约 2.94²≈8.6 倍（相对于 224 输入）。</p>
+            <p><strong>③</strong> RNN 能处理变长序列但串行训练慢、长依赖梯度消失/爆炸；LSTM 用门控和细胞状态加法路径缓解长依赖，GRU 简化参数；但仍需按时间步串行、长依赖和并行性受限。Transformer 训练可并行、任意两位置路径长度为 O(1)、更容易扩展到大模型/大数据，且 GPU 矩阵乘利用率高；代价是 O(T²) 注意力与 KV 显存。</p>
+            <p><strong>④</strong> 336/14=24，每边 24 个 patch，共 576 个视觉 token。它们会和文本 token 一起进入 LLM 的上下文（视觉 token 占 K/V、消耗显存和注意力计算），若文本预测/系统提示也占位，最大上下文长度要相应留出视觉 token 空间；可以通过 patch 合并、下采样或减少视觉 token 来节省。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv">自测</span>合上页面口述</div>
+        <div class="ex-body">
+          <ol>
+            <li>写出卷积输出尺寸、参数量、FLOPs 的公式，并解释权重共享与局部连接的含义。</li>
+            <li>RNN 为什么会梯度消失？LSTM 的三个门分别控制什么？</li>
+            <li>ViT 如何把图像变成 Transformer 输入？token 数和分辨率、patch 大小的关系是什么？</li>
+          </ol>
+          <details class="answer">
+            <summary>查看答案与解析</summary>
+            <p><strong>①</strong> <code>H_out=floor((H_in+2P-K)/S)+1</code>；参数 <code>K×K×C_in×C_out + C_out</code>；FLOPs <code>2×H_out×W_out×K×K×C_in×C_out</code>。局部连接是每个输出只连输入的一个 K×K 局部窗口；权重共享是同一个卷积核在所有空间位置复用，所以参数量与输入空间大小无关、具有平移等变性。</p>
+            <p><strong>②</strong> BPTT 中梯度沿时间步连乘循环雅可比矩阵，若每步谱半径小于 1 就指数衰减到 0（大于 1 则爆炸）。LSTM 的三个门：遗忘门决定保留多少旧细胞状态、输入门决定写入多少新候选、输出门决定暴露多少当前记忆给隐藏状态；细胞状态的加法更新缓解梯度消失。</p>
+            <p><strong>③</strong> 把 H×W×C 图像切成 P×P patch，每个 patch 展平后用线性层投影到 D 维 token，加位置编码和 [CLS] 送入 Transformer Encoder。token 数 = <code>(H/P)×(W/P)+1</code>；分辨率翻倍 token 数约 4 倍，patch 变大 token 数减少；因为自注意力 O(T²)，token 数对计算/显存影响很大。</p>
+          </details>
+        </div>
+      </div>
+
+      <p class="lesson-end"><strong>你现在能：</strong>算 CNN/ViT 的关键成本并解释 RNN/LSTM/ViT 的取舍与 Transformer 的优势。下一节学习怎么证明模型真的变好：评价指标和实验方法。</p>
+    </section>
+
+    <section id="m3">
+      <h2><span class="sec-num">M3</span>评价指标与实验方法：从混淆矩阵到 PPL、pass@k 与 benchmark 污染</h2>
+
+      <div class="goal">
+        <div class="g-item"><span class="g-label">学完你能</span><p>从混淆矩阵手算 accuracy/precision/recall/F1；说清 ROC-AUC、MSE/MAE/R²、PPL、pass@k、BLEU/ROUGE 的含义与局限；设计一个无数据泄漏、可复现的对比实验。</p></div>
+        <div class="g-item"><span class="g-label">前置</span><p>A5 的交叉熵/PPL；B1 的验证集/过拟合；基础概率。</p></div>
+        <div class="g-item"><span class="g-label">本节产出</span><p>一次指标手算与代码核对 + 一份实验设计检查清单。</p></div>
+      </div>
+
+      <div class="warmup">
+        <div class="hd">开始前先猜</div>
+        <p>一个二分类数据集 90% 是负类、10% 是正类。模型把所有样本都预测成负类，accuracy 是多少？这个模型有用吗？应该看什么指标？</p>
+        <details class="answer">
+          <summary>看答案</summary>
+          <p>accuracy = 90%。它把所有样本都判成负类，正类一个都没找出来（召回率 0），在需要发现正类的场景毫无用处。类别不平衡时不能只看 accuracy，要看 precision、recall、F1、PR-AUC 等，并结合业务更关心漏报还是误报。</p>
+        </details>
+      </div>
+
+      <div class="lecture">
+        <h3>知识讲解：分类、回归与生成模型的评价体系，以及实验设计的坑</h3>
+
+        <h4>1. 评估的基本纪律：数据集划分、泄漏和基线</h4>
+        <p>
+          评估模型的目的，是估计它在没见过的数据上的真实表现。最基本要求是<strong>训练集/验证集/测试集分离</strong>：训练集用于更新参数；验证集用于调超参数、早停、选 checkpoint；测试集只在最后用一次。如果反复根据测试集结果改模型，测试集就变成了训练信号（信息泄漏），报出的指标会虚高。<strong>交叉验证（k-fold CV）</strong>把小数据集分成 k 份，轮流用 k-1 份训练、1 份验证，最后取平均，用于数据少时更稳定地估计泛化性能（但计算成本 k 倍）。
+        </p>
+        <p>
+          常见的<strong>数据泄漏</strong>包括：预处理（标准化、归一化、特征选择、缺失填充）在划分数据集之前就用全量数据拟合了统计量；重复/近重复样本同时出现在训练集和测试集；时间序列用未来数据预测过去；用测试集的分布信息调超参；以及评测集的<strong>benchmark 污染</strong>（训练语料里包含评测题/答案，模型在 benchmark 上分数虚高但真实能力没变）。实验还必须有<strong>基线（baseline）</strong>：不训练模型、原始模型、已有方法或相同计算预算的对比方案；要做<strong>消融实验（ablation）</strong>：一次改一个模块/技巧，看指标变化，证明收益来自哪里而不是同时改了一堆东西。多随机种子重复实验并报告均值/方差，确认差异不是随机波动或数据切分偶然。
+        </p>
+
+        <h4>2. 分类指标：从混淆矩阵出发</h4>
+        <p>
+          二分类预测和真实标签组合成四个数：<strong>TP</strong>（真阳性：预测正且实际正）、<strong>FP</strong>（假阳性：预测正但实际负）、<strong>FN</strong>（假阴性：预测负但实际正）、<strong>TN</strong>（真阴性：预测负且实际负）。由它们定义：
+        </p>
+        <div class="note">
+          <div class="hd">二分类核心指标</div>
+          <p><code>Accuracy = (TP+TN)/(TP+TN+FP+FN)</code>：整体预测正确比例，类别极不平衡时会误导。<br>
+          <code>Precision = TP/(TP+FP)</code>：预测为正的样本里有多少是真的正（查准率/误报少）；<br>
+          <code>Recall/Sensitivity = TP/(TP+FN)</code>：真实正样本里有多少被找出来（查全率/漏报少）；<br>
+          <code>F1 = 2·P·R/(P+R)</code>：precision 和 recall 的调和平均，两者都高时 F1 才高。</p>
+        </div>
+        <p>
+          Precision 和 recall 随分类阈值（把概率判为正的阈值）此消彼长：阈值调高，预测为正更谨慎，precision 上升但 recall 下降；阈值降低，recall 上升但 precision 下降。根据场景选择：垃圾邮件过滤怕误杀重要邮件更看 precision，疾病筛查/召回起诉怕漏掉更看 recall。把阈值从 0 扫到 1，每次计算真正率 <code>TPR=TP/(TP+FN)</code> 和假正率 <code>FPR=FP/(FP+TN)</code>，画出<strong>ROC 曲线</strong>（横轴 FPR、纵轴 TPR），曲线下面积就是 <strong>ROC-AUC</strong>：随机抽一个正样本和一个负样本，模型给正样本打分更高的概率；它对正负样本比例变化相对不敏感，但在极度不平衡时可能“乐观”，所以还常看 <strong>PR-AUC</strong>（precision-recall 曲线下面积，更关注正类）。多分类有宏平均（每类指标简单平均，平等对待小类）、微平均（汇总所有类的 TP/FP/FN 再算，受大类主导）和加权平均；还可以看 top-k accuracy（正确类在模型概率前 k 里就算对）和校准（预测概率 0.8 的样本里是否约 80% 正确）。
+        </p>
+
+        <h4>3. 回归与生成/LLM 指标</h4>
+        <p>
+          回归任务常用：<strong>MSE</strong> <code>(1/N)Σ(yhat-y)²</code>、<strong>RMSE</strong>（MSE 开方，与目标同单位）、<strong>MAE</strong> <code>(1/N)Σ|yhat-y|</code>（对离群值不如 MSE 敏感）、<strong>R²</strong> <code>1 - Σ(yhat-y)² / Σ(y-ȳ)²</code>（模型解释了多少方差；R²=1 完美、=0 相当于预测均值、可为负）。注意损失函数和评价指标可以不同：训练常用 MSE/交叉熵，但报告时选符合任务的指标（例如中位数误差、业务加权指标）。
+        </p>
+        <p>
+          语言模型/生成任务：<strong>困惑度 PPL</strong> = <code>exp(平均 token 交叉熵)</code>（A5），越低表示预测下一个 token 越准；但 PPL 依赖 tokenizer（同一文本不同 tokenizer 的 token 数和 PPL 不可直接比）、不直接反映下游能力，微调后的对话模型 PPL 也可能不如基座。生成评测常用：<strong>准确率/Exact Match</strong>（答案是否匹配）、<strong>pass@k</strong>（代码生成中，对每个题采样 n 个程序，若其中至少一个通过测试就算通过；用 n 个样本中 c 个正确的无偏估计公式 <code>pass@k = 1 - C(n-c,k)/C(n,k)</code>，k=1 是单次通过率，k 越大越宽松）；<strong>BLEU</strong>（机器翻译常用，看 n-gram 匹配精度加 brevity penalty，惩罚过短输出）；<strong>ROUGE</strong>（摘要常用，看 n-gram/最长公共子序列的召回覆盖）；<strong>BERTScore/语义匹配/LLM-as-judge</strong>（用向量相似度或模型评估语义质量，但存在偏置和可复现性问题）。这些表面指标都有局限：BLEU/ROUGE 只看表面重合，不衡量事实正确性、逻辑或安全性；benchmark 评测可能被数据污染、过拟合排行榜、提示词格式敏感；所以实际既要看自动指标，也要做人工评估/真实任务指标，并关注延迟、成本、安全、幻觉等。
+        </p>
+
+        <h4>4. 实验报告怎么写才可信</h4>
+        <p>
+          一份可信的对比报告应包含：明确的数据划分和预处理流程（预处理只在训练集 fit）；模型/训练配置与随机种子；基线是什么、用了相同计算预算和数据吗；指标定义（比如 precision 的正类是谁、AUC 用哪个平均）；多次运行均值±标准差或置信区间；消融实验表明哪些组件有贡献；同时报告效率指标（参数量、吞吐/TTFT/TPOT、显存/成本），而不是只报精度；对 LLM 还要说明 prompt、解码参数、评测集版本、是否过滤污染。面试中被问“你怎么证明你的改动有效”，按这个框架回答（指标→基线→控制变量→重复/方差→消融→成本）就非常扎实。
+        </p>
+      </div>
+
+      <h3>第 1 步 · 手算并验证分类/回归/LLM 指标</h3>
+
+      <p>
+        下面的脚本在 10 个二分类样本上构造混淆矩阵并算 accuracy/precision/recall/F1；在 4 个回归点上算 MSE/MAE/R²；再用组合公式算 <code>n=10, c=2, k=5</code> 的 pass@5。运行前先自己算 TP/TN/FP/FN 和 MSE。
+      </p>
+
+      <figure class="code">
+        <figcaption><span class="code-file">m3_metrics.py</span><span class="tag">可运行</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>import numpy as np
+import math
+
+y_true = np.array([1, 0, 1, 1, 0, 1, 0, 0, 1, 0])
+y_pred = np.array([1, 0, 1, 0, 0, 1, 1, 0, 1, 0])
+TP = int(np.sum((y_pred == 1) &amp; (y_true == 1)))
+TN = int(np.sum((y_pred == 0) &amp; (y_true == 0)))
+FP = int(np.sum((y_pred == 1) &amp; (y_true == 0)))
+FN = int(np.sum((y_pred == 0) &amp; (y_true == 1)))
+acc = (TP + TN) / len(y_true)
+prec = TP / (TP + FP) if TP + FP else 0.0
+rec = TP / (TP + FN) if TP + FN else 0.0
+f1 = 2 * prec * rec / (prec + rec) if prec + rec else 0.0
+print("TP/TN/FP/FN:", TP, TN, FP, FN)
+print("accuracy:", acc, " precision:", round(prec, 3),
+      " recall:", round(rec, 3), " F1:", round(f1, 3))
+
+yt = np.array([3.0, 5.0, 7.0, 9.0])
+yp = np.array([2.5, 5.5, 7.0, 8.0])
+mse = np.mean((yp - yt) ** 2)
+mae = np.mean(np.abs(yp - yt))
+r2 = 1 - np.sum((yp - yt) ** 2) / np.sum((yt - yt.mean()) ** 2)
+print("MSE:", round(float(mse), 3), " MAE:", round(float(mae), 3), " R2:", round(float(r2), 3))
+
+n, c, k = 10, 2, 5
+pass_at_k = 1 - math.comb(n - c, k) / math.comb(n, k)
+print("n=10 c=2 k=5 时 pass@5 =", round(pass_at_k, 4))</code></pre>
+      </figure>
+
+      <div class="output">TP/TN/FP/FN: 4 4 1 1
+accuracy: 0.8  precision: 0.8  recall: 0.8  F1: 0.8
+MSE: 0.375  MAE: 0.5  R2: 0.925
+n=10 c=2 k=5 时 pass@5 = 0.7778</div>
+
+      <div class="checkpoint"><span class="cp">检查点</span>混淆矩阵应为 TP=4、TN=4、FP=1、FN=1；accuracy/precision/recall/F1 都为 0.8；MSE=0.375、MAE=0.5、R²=0.925；pass@5=0.7778。<strong>对不上怎么办：</strong>TP/FP 颠倒，检查条件里 pred==1/true==1 的顺序；MSE 和 MAE 混淆，检查平方还是绝对值；R² 分母是 <code>Σ(y-mean(y))²</code> 不是 <code>Σ y²</code>；pass@k 用组合数 <code>C(n-c,k)/C(n,k)</code>，不要写成 <code>(c/n)^k</code>（那是独立采样近似，不是无偏估计）。</div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv">练习</span>先算再展开</div>
+        <div class="ex-body">
+          <ol class="tasks">
+            <li>真实标签 <code>[1,0,1,1,0]</code>，模型预测 <code>[1,0,0,1,1]</code>，手算 TP/TN/FP/FN、accuracy、precision、recall、F1。</li>
+            <li>如果模型对 100 个样本全部预测为负类，其中 95 个负、5 个正，accuracy、recall、F1 分别是多少？这个模型为什么不可用？</li>
+            <li>pass@k：<code>n=8, c=3, k=2</code> 时无偏估计是多少？用公式手算。</li>
+            <li>你想验证“加入 QK-Norm 后训练更稳定”，设计一个最小实验方案，至少写出：控制哪些变量、看什么指标、如何排除随机性、需要什么 baseline/消融。</li>
+          </ol>
+          <details class="answer">
+            <summary>对答案与解析</summary>
+            <p><strong>①</strong> TP：预测正真实正 = 位置0,3 共 2；TN：位置1,4? 真实[1,0,1,1,0] 预测[1,0,0,1,1]：位置1 真实0预测0 → TN=1；FP：位置2 真实1预测0? 不，FP是预测1真实0 → 位置4 真实0预测1 → FP=1；FN：真实1预测0 → 位置2 → FN=1。合计 5。acc=(2+1)/5=0.6；prec=2/(2+1)=0.667；rec=2/(2+1)=0.667；F1=0.667。</p>
+            <p><strong>②</strong> TP=0，TN=95，FP=0，FN=5；accuracy=95/100=0.95；recall=0；precision 未定义（0/0，通常记 0）；F1=0。虽然 accuracy 高，但一个正类都没找到，在需要识别正类的任务上完全没用。</p>
+            <p><strong>③</strong> <code>pass@2 = 1 - C(8-3,2)/C(8,2) = 1 - C(5,2)/C(8,2) = 1 - 10/28 = 18/28 ≈ 0.6429</code>。</p>
+            <p><strong>④</strong> 固定数据、模型尺寸、初始化种子（多种子重复）、训练步数/总 token、lr schedule、batch size、硬件/精度；baseline 相同配置但不加 QK-Norm；记录 loss 曲线/验证集指标、梯度范数尖峰/NaN 次数、最大注意力 logits、不同学习率下的稳定性；做消融（只加/去 QK-Norm）并报告多次运行均值/方差；如果对比效果，还需在下游任务上验证精度没有退化；同时在相同计算/显存下比较吞吐。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv">自测</span>合上页面口述</div>
+        <div class="ex-body">
+          <ol>
+            <li>accuracy 在类别不平衡时为什么不可靠？precision 和 recall 分别对应什么业务风险？</li>
+            <li>ROC-AUC 和 PR-AUC 的区别是什么？MSE 和 MAE 的区别是什么？</li>
+            <li>PPL、BLEU、ROUGE、pass@k 分别用于什么场景？各自有什么局限？</li>
+          </ol>
+          <details class="answer">
+            <summary>查看答案与解析</summary>
+            <p><strong>①</strong> 负类占 90% 时全预测负类 accuracy=90% 但正类召回为 0，掩盖了模型没用。Precision 低意味着误报多（比如误杀正常邮件/误诊），recall 低意味着漏报多（漏检疾病/漏掉欺诈）；按业务代价权衡阈值。</p>
+            <p><strong>②</strong> ROC-AUC 用 TPR/FPR 衡量排序能力，对类别比例相对不敏感但在极端不平衡时可能乐观；PR-AUC 直接关注正类的 precision/recall，正类稀少时更能反映实际性能。MSE 平方误差对大误差惩罚更重、对离群值敏感；MAE 是绝对误差平均、更稳健，但不可导点处需要次梯度。</p>
+            <p><strong>③</strong> PPL 衡量语言模型 token 预测（依赖 tokenizer、不直接代表下游能力）；BLEU 用于翻译等看 n-gram 精度与长度惩罚；ROUGE 用于摘要看召回/最长公共子序列；pass@k 用于代码生成，采样 n 个中至少一个通过测试的概率。局限：都偏表面/可被污染或刷分，BLEU/ROUGE 不衡量正确性，pass@k 依赖测试用例质量，需结合人工/下游任务、效率和安全性评测。</p>
+          </details>
+        </div>
+      </div>
+
+      <p class="lesson-end"><strong>你现在能：</strong>正确计算和解读分类/回归/LLM 指标，并设计一个控制变量、可复现的评估实验。下一节进入 LLM 对齐：RL 基础、PPO、GRPO 与 DPO 的完整链路。</p>
+    </section>
+
+    <section id="m4">
+      <h2><span class="sec-num">M4</span>RLHF 与对齐全流程：RL 基础、奖励模型、PPO、GRPO 与 DPO</h2>
+
+      <div class="goal">
+        <div class="g-item"><span class="g-label">学完你能</span><p>把 LLM 对齐建模成 RL 问题；说清 RLHF 流程（SFT → RM → PPO）；手算 Bradley-Terry 奖励损失和 PPO clip 目标；解释 GRPO 的组内优势与省显存原理；对比 PPO/GRPO/DPO。</p></div>
+        <div class="g-item"><span class="g-label">前置</span><p>B7 的 DPO/偏好对；A5 的交叉熵与 KL；B2 的训练显存；M3 的评测。</p></div>
+        <div class="g-item"><span class="g-label">本节产出</span><p>一张 PPO/GRPO/DPO 对比表 + 一次奖励损失、PPO 裁剪、GRPO 优势与显存估算的代码验证。</p></div>
+      </div>
+
+      <div class="warmup">
+        <div class="hd">开始前先猜</div>
+        <p>为什么 RLHF 不能只用交叉熵？如果把“好回答”当作标签继续做监督学习（SFT），和用偏好对做 RLHF/DPO 相比，缺了什么？</p>
+        <details class="answer">
+          <summary>看答案</summary>
+          <p>SFT 只教模型模仿一个“标准答案”，无法表达“回答 A 比回答 B 更好”以及好多少；而且生成是离散、不可导的采样过程，奖励往往在整段回答结束后才给出。RLHF/DPO 用偏好比较（好/差）提供相对信号，直接优化“更偏向好回答、远离差回答”，还能通过 KL 约束防止模型为了刷奖励而偏离合理的语言分布。</p>
+        </details>
+      </div>
+
+      <div class="lecture">
+        <h3>知识讲解：强化学习基础与 LLM 对齐的三种主流方案</h3>
+
+        <h4>1. 为什么需要对齐：从 SFT 到偏好优化</h4>
+        <p>
+          预训练模型学习“预测下一个 token”，SFT 用（指令，标准回答）数据教模型模仿回答，但人类对回答质量的评价往往是相对的：“两个回答里 A 更清晰、更安全、更符合要求”。要直接利用这种比较信号，就需要把生成过程看成一个序贯决策问题，用强化学习或偏好优化来调整策略。RLHF（基于人类反馈的强化学习）的经典流程是：① 预训练基座模型；② SFT 得到初始策略 π_SFT；③ 收集人类对同一 prompt 下多个回答的偏好排序，训练一个<strong>奖励模型（Reward Model, RM）</strong>给回答打分；④ 用强化学习（如 PPO）最大化奖励，同时加 KL 约束让策略不要偏离 π_SFT 太远，防止 reward hacking（模型学会骗奖励但输出变怪）。DPO 则证明可以绕开显式 RM 和 RL 循环，直接在偏好对上优化策略（B7），工程上更简单稳定；GRPO 是 PPO 的变体，去掉价值网络用组内相对奖励估计优势，在推理/数学等可验证奖励任务中很流行。
+        </p>
+
+        <h4>2. 强化学习基础：状态、动作、策略、回报</h4>
+        <p>
+          强化学习的基本要素：<strong>智能体（agent）</strong>在<strong>环境（environment）</strong>中观察<strong>状态（state）</strong>，按<strong>策略（policy）</strong>选择<strong>动作（action）</strong>，获得<strong>奖励（reward）</strong>，环境转移到下一个状态；目标是学习策略使长期累计奖励（回报）最大。对于 LLM 生成：状态可以看作“prompt + 已经生成的 token 前缀”，动作是“选择下一个 token”，策略就是语言模型 <code>π_θ(a|s)</code>（下一个 token 的概率分布），环境是“把新 token 拼到序列后面”，奖励通常在整段回答结束时由 RM 或规则给出（实现里也可分配到最后 token 或做折扣/广播到各步）。
+        </p>
+        <p>
+          几个关键概念：<strong>回报（return）</strong>是从当前时刻到结束的累计奖励，常有折扣因子 γ，但在 LLM 单轮对话中常简化为最终奖励（可加长度/KL 惩罚）。<strong>价值函数 V(s)</strong> 估计“从状态 s 开始按当前策略走能拿到的期望回报”，<strong>动作价值 Q(s,a)</strong> 是在状态 s 选动作 a 后的期望回报，<strong>优势（advantage）</strong> <code>A(s,a)=Q(s,a)-V(s)</code> 衡量“选这个动作比平均水平好多少”，用来降低梯度方差。on-policy 指用当前策略采样数据更新当前策略（PPO 属于此类），off-policy 能用历史/其他策略数据；LLM 的 PPO 需要先生成一批回答（rollout），再在这批数据上多次更新。
+        </p>
+
+        <h4>3. 策略梯度：为什么要用 log 概率乘回报</h4>
+        <p>
+          目标函数是期望回报 <code>J(θ)=E_{τ~π_θ}[R(τ)]</code>，直接对采样过程求导不可行，但可以用策略梯度定理：<code>∇_θ J = E[ Σ_t ∇_θ log π_θ(a_t|s_t) · R_t ]</code>（REINFORCE 形式）。直观理解：<code>∇ log π</code> 指向“让当前动作概率变大”的方向；如果这个动作带来的回报高（R 正），就沿这个方向更新提高它概率；如果回报低或负，就反向降低它的概率。减去 baseline b（如 V(s)）得到 <code>R - b</code> 不改变期望梯度，但能显著降低方差，这就是 advantage 的作用。REINFORCE 方差大、样本效率低，所以实际 PPO/GRPO 会做重要性采样、裁剪、优势估计等改进。
+        </p>
+
+        <h4>4. 奖励模型（RM）：从偏好对到打分</h4>
+        <p>
+          人类对回答更自然给“A 比 B 好”的比较而不是绝对分数。Bradley-Terry 模型假设每个回答有一个潜在分数 r(x,y)，比较概率满足 <code>P(y_w ≻ y_l | x) = σ(r(x,y_w) - r(x,y_l))</code>，其中 σ 是 sigmoid。训练奖励模型时，对偏好对 (y_w 好, y_l 差) 最小化负对数似然：<code>L_RM = -log σ(r_w - r_l) = softplus(-(r_w - r_l))</code>。当 reward 差 margin=0 时 loss=ln2≈0.6931；margin=1 时约 0.3133；margin=2 时约 0.1269——margin 越大（RM 越能拉开好差差距）loss 越小。RM 通常由一个预训练模型加一个标量输出头构成，训练在偏好对上，冻结后作为 PPO/GRPO 的 reward 来源。注意 RM 只是人类偏好的近似，会被“reward hacking”（策略找到 RM 打高分但人类不喜欢的模式，比如更长或重复奉承），所以要加 KL 惩罚、长度控制、多次迭代更新 RM 等。
+        </p>
+
+        <h4>5. PPO：带裁剪的策略梯度</h4>
+        <p>
+          PPO（Proximal Policy Optimization）在策略梯度上做两个关键改进：用旧策略采样的数据做多步更新时，限制新旧策略变化不要太大；用优势估计降低方差。核心是<strong>裁剪代理目标</strong>：
+        </p>
+        <div class="note">
+          <div class="hd">PPO clipped surrogate</div>
+          <p>比值 <code>r(θ) = π_θ(a|s) / π_old(a|s)</code>；<br>
+          <code>L_CLIP = E[ min( r(θ)·A, clip(r(θ), 1-ε, 1+ε)·A ) ]</code>，ε 通常取 0.1～0.2；最大化 L_CLIP，同时还有价值网络损失（MSE 拟合回报）、熵奖励（鼓励探索）和 KL 惩罚（约束策略别离参考模型太远）。</p>
+        </div>
+        <p>
+          怎么理解这个公式？<code>r·A</code> 是重要性采样后的策略梯度目标：A&gt;0 时希望 r 增大（提高好动作概率），A&lt;0 时希望 r 减小。取 <code>min(未裁剪, 裁剪版)</code> 是一种“悲观下界”：以 ε=0.2、A=+2 为例，ratio=0.5 时未裁剪目标=1.0，裁剪后=1.6，取 min=1.0；ratio=1.5 时未裁剪=3.0，裁剪后=1.2×2=2.4，取 min=2.4（封顶，阻止一次更新把概率拉太高）。当 A=-2 时，ratio=0.5 未裁剪=-1.0、裁剪版=0.8×(-2)=-1.6，取 min=-1.6（阻止通过把差动作概率压过低来获得虚高的目标值）；ratio=1.5 未裁剪=-3.0、裁剪版=-2.4，取 min=-3.0（朝更差方向变化时保留惩罚梯度）。这样每次更新不会走得太远，训练更稳定，也能在旧数据上做几个 epoch 的更新。
+        </p>
+        <p>
+          PPO 用于 LLM RLHF 时，通常需要四个模型角色：<strong>策略模型</strong>（正在训练，生成回答并更新）、<strong>参考模型 π_ref</strong>（冻结，用来计算 KL 约束）、<strong>奖励模型 RM</strong>（冻结，给回答打分）、<strong>价值网络/评论家 Critic</strong>（通常也是同规模语言模型，估计每个状态/前缀的价值 V，用来算优势/回报；有的实现用 RM 初始化）。生成阶段（rollout）要自回归采样整段回答，保存每步的 logπ_old、logπ_ref、reward/value 等，显存和计算都非常重；这就是为什么 RLHF 训练显存远大于 SFT：不只是模型多，rollout/KV Cache/长序列的激活与数据也很大。实际会用 LoRA、offload、更小 RM/critic、更长 rollout 管理来省显存。
+        </p>
+
+        <h4>6. GRPO：去掉 Critic，用组内相对奖励算优势</h4>
+        <p>
+          GRPO（Group Relative Policy Optimization，DeepSeek 提出）针对 PPO 需要训练和运行价值网络（critic）的开销做简化：对同一个 prompt，用当前策略采样 <strong>G 个回答</strong>（一个 group），用奖励函数（RM 或规则/可验证奖励，比如数学答案是否正确）给每个回答打分得到 <code>r_1,...,r_G</code>；然后在组内做标准化得到每个回答的优势：
+        </p>
+        <div class="note">
+          <div class="hd">GRPO 的组内优势</div>
+          <p><code>A_i = (r_i - mean(r)) / (std(r) + ε)</code>（回答内部各 token 通常共享这个优势，再结合 token 级 mask/长度归一化）；然后用类似 PPO 的 clip 目标更新策略，并加 KL 约束。不再需要价值/critic 网络，省掉了它的模型显存和前向/反向计算。</p>
+        </div>
+        <p>
+          例如一组 4 个回答奖励 <code>[0.2, 0.8, 1.0, 0.4]</code>，均值 0.6、标准差约 0.316，组内优势为 <code>[-1.265, 0.632, 1.265, -0.632]</code>：高于组均值的回答得到正优势、被鼓励；低于均值的得到负优势、被抑制。GRPO 适合“有明确可验证答案”的任务（数学、代码测试、格式规则），也用于一般偏好 RM。代价是每个 prompt 要生成 G 个回答，rollout 计算变多；但省掉 critic 后，1.54B 模型的粗略显存从 PPO 的约 55.4GB（策略+critic 训练、参考+RM 冻结）降到约 30.8GB（策略训练，参考+RM 冻结），更容易训练（还没算 rollout 激活和 KV Cache，实际仍要大量显存）。
+        </p>
+
+        <h4>7. DPO 与三者对比</h4>
+        <p>
+          DPO（B7 已讲）不需要显式 RM、不需要 RL rollout、也不需要 critic：直接用偏好对 <code>(x, y_w, y_l)</code>，计算当前模型和参考模型对好/差回答的 log 概率，优化 <code>-log σ(β·margin)</code>，其中 margin 是“当前模型对好回答的相对偏好在参考模型基础上的提升”。它只需要两个模型（策略 + 冻结参考），数据是离线偏好对，训练像监督学习一样稳定；缺点是不能像在线 RL 那样探索新回答/利用在线可验证奖励，数据覆盖和分布外行为受偏好对数据限制，β 控制偏离参考模型程度。三者的定位可以总结为：
+        </p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>方法</th><th>优化信号</th><th>需要模型</th><th>优点</th><th>代价 / 适用</th></tr></thead>
+            <tbody>
+              <tr><td>SFT</td><td>标准回答的 token 交叉熵</td><td>策略 1 个</td><td>最简单稳定</td><td>无法表达相对偏好；对齐效果有限</td></tr>
+              <tr><td>RLHF-PPO</td><td>RM 分数 + KL（on-policy rollout）</td><td>策略、参考、RM、critic</td><td>可在线探索、能利用可验证奖励/复杂目标</td><td>四模型显存大、采样复杂、调参难</td></tr>
+              <tr><td>GRPO</td><td>组内相对奖励 + KL（on-policy）</td><td>策略、参考、RM（无 critic）</td><td>省 critic，组内比较降低方差；适合可验证任务</td><td>每 prompt 要采样 G 个回答，rollout 开销大</td></tr>
+              <tr><td>DPO</td><td>离线偏好对 margin</td><td>策略、参考</td><td>无需 RM/rollout，工程简单稳定</td><td>离线数据、无在线探索；依赖偏好数据质量</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>
+          实际对齐流程常组合使用：预训练 → SFT → 偏好优化（DPO 或 RLHF/GRPO）→ 用评测集/人工评估检查有用性、安全性、事实性、长度偏置和是否奖励作弊。任何对齐方法都要监控是否出现能力退化、输出坍缩或过度优化奖励。
+        </p>
+      </div>
+
+      <h3>第 1 步 · 手算奖励损失、PPO 裁剪、GRPO 优势和显存账</h3>
+
+      <p>
+        下面的脚本依次验证四件事：① Bradley-Terry 奖励损失随 margin 增大而减小；② PPO clip 目标在 ratio 偏离 1 时的取值；③ GRPO 一组奖励如何标准化成优势；④ 1.54B 模型在 SFT/DPO/PPO/GRPO 下大致需要几个模型、模型状态占多少显存（不含 rollout 激活）。运行前先预测 PPO 四个值。
+      </p>
+
+      <figure class="code">
+        <figcaption><span class="code-file">m4_rlhf.py</span><span class="tag">可运行</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>import numpy as np
+
+# 1) 奖励模型的 Bradley-Terry 损失
+for margin in (0.0, 1.0, 2.0):
+    loss = np.log1p(np.exp(-margin))
+    print(f"RM margin={margin:.1f} -&gt; loss={loss:.4f}")
+
+# 2) PPO clipped surrogate：ratio = pi_new / pi_old
+def ppo_clip(ratio, A, eps=0.2):
+    unclipped = ratio * A
+    clipped = np.clip(ratio, 1 - eps, 1 + eps) * A
+    return min(unclipped, clipped)
+
+for ratio, A in ((0.5, 2.0), (1.5, 2.0), (0.5, -2.0), (1.5, -2.0)):
+    print(f"ratio={ratio:.1f} A={A:+.1f} -&gt; objective={ppo_clip(ratio, A):.2f}")
+
+# 3) GRPO：一组回答的奖励做组内标准化，得到优势
+rewards = np.array([0.2, 0.8, 1.0, 0.4])
+adv = (rewards - rewards.mean()) / (rewards.std() + 1e-8)
+print("GRPO 奖励:", rewards.tolist(), " 组内优势:", np.round(adv, 3).tolist())
+
+# 4) 1.54B 模型粗略显存账：训练状态 16B/参数，冻结权重 bf16 2B/参数
+P = 1.54e9
+train_gb = P * 16 / 1e9
+frozen_gb = P * 2 / 1e9
+print("单模型训练状态:", round(train_gb, 1), "GB  冻结权重:", round(frozen_gb, 1), "GB")
+print("DPO(策略训练+参考冻结):", round(train_gb + frozen_gb, 1), "GB")
+print("PPO(策略+critic训练，参考+RM冻结):", round(2 * train_gb + 2 * frozen_gb, 1), "GB")
+print("GRPO(策略训练，参考+RM冻结):", round(train_gb + 2 * frozen_gb, 1), "GB")</code></pre>
+      </figure>
+
+      <div class="output">RM margin=0.0 -&gt; loss=0.6931
+RM margin=1.0 -&gt; loss=0.3133
+RM margin=2.0 -&gt; loss=0.1269
+ratio=0.5 A=+2.0 -&gt; objective=1.00
+ratio=1.5 A=+2.0 -&gt; objective=2.40
+ratio=0.5 A=-2.0 -&gt; objective=-1.60
+ratio=1.5 A=-2.0 -&gt; objective=-3.00
+GRPO 奖励: [0.2, 0.8, 1.0, 0.4]  组内优势: [-1.265, 0.632, 1.265, -0.632]
+单模型训练状态: 24.6 GB  冻结权重: 3.1 GB
+DPO(策略训练+参考冻结): 27.7 GB
+PPO(策略+critic训练，参考+RM冻结): 55.4 GB
+GRPO(策略训练，参考+RM冻结): 30.8 GB</div>
+
+      <div class="checkpoint"><span class="cp">检查点</span>RM loss 三行为 <code>0.6931/0.3133/0.1269</code>；PPO 四行为 <code>1.00/2.40/-1.60/-3.00</code>；GRPO 组内优势 <code>[-1.265,0.632,1.265,-0.632]</code>；显存为 <code>24.6 / 3.1 / 27.7 / 55.4 / 30.8 GB</code>。<strong>对不上怎么办：</strong>RM loss 符号写反（应为 <code>softplus(-margin)</code>）；PPO 忘记取 min 或 clip 范围写成 <code>[1,1+ε]</code>；GRPO 用了样本标准差（ddof=1，数值略有不同）或没除标准差；显存要把冻结权重按 2 字节、训练状态按 16 字节算，且 PPO 有两个训练模型（策略+critic）。</div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv">练习</span>先算再展开</div>
+        <div class="ex-body">
+          <ol class="tasks">
+            <li>如果奖励模型给好回答打分 3.0、差回答打分 1.0，margin=2.0；如果给反了（好 1.0、差 3.0），margin=-2.0，两种情况的 BT loss 分别是多少？</li>
+            <li>PPO 中若 A=+1、ε=0.2，ratio 分别取 0.5、1.0、1.5 时 clip 目标是多少？如果 A=-1 呢？</li>
+            <li>GRPO 一组奖励为 <code>[1.0, 0.0, 0.5, 0.5]</code>，手算（或用 numpy 验证）组内优势，并说明哪个回答会被鼓励。</li>
+            <li>为什么说 GRPO 比 PPO 省显存？省掉的是哪部分？如果用 LoRA 做策略模型训练，显存账会怎么变化？</li>
+          </ol>
+          <details class="answer">
+            <summary>对答案与解析</summary>
+            <p><strong>①</strong> margin=2：loss=<code>ln(1+e^-2)≈0.1269</code>；margin=-2：loss=<code>ln(1+e^2)≈2.1269</code>（模型把差回答打高分，受到大惩罚）。</p>
+            <p><strong>②</strong> A=+1：ratio=0.5 → min(0.5,0.8)=0.5；ratio=1.0 → 1.0；ratio=1.5 → min(1.5,1.2)=1.2。A=-1：ratio=0.5 → min(-0.5,-0.8) = -0.8；ratio=1.0 → -1.0；ratio=1.5 → min(-1.5,-1.2)=-1.5。这说明裁剪在“会显得过于乐观”的方向截断，另一个方向保留惩罚。</p>
+            <p><strong>③</strong> 均值 0.5；偏差 [0.5,-0.5,0,0]；总体标准差 sqrt((.25+.25)/4)=sqrt(.125)≈0.3536；优势约 [1.414,-1.414,0,0]（0 的两个在均值上）。奖励 1.0 的回答被鼓励，0.0 的受抑制，两个 0.5 无优势梯度。</p>
+            <p><strong>④</strong> GRPO 不需要单独训练一个与策略同规模的价值网络/critic（PPO 中 critic 通常也要保存训练状态 16B/参数并做前向反向），只需策略、参考、RM（RM/参考冻结权重）以及组内多个采样回答的 rollout；用 LoRA 后策略可训练参数只剩小矩阵，策略训练状态和梯度/优化器显存大幅下降，冻结的参考/RM 仍占权重显存，同时 rollout 的激活/KV Cache 仍可能不小。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv">自测</span>合上页面口述</div>
+        <div class="ex-body">
+          <ol>
+            <li>把 LLM 对齐写成强化学习问题：状态、动作、策略、奖励分别是什么？为什么策略梯度是 <code>∇logπ · A</code>？</li>
+            <li>奖励模型的 loss 怎么来的？PPO 的 clip 目标是什么、为什么要 clip？</li>
+            <li>GRPO 和 PPO 的核心区别是什么？DPO 和 RLHF 相比又省掉了什么？</li>
+          </ol>
+          <details class="answer">
+            <summary>查看答案与解析</summary>
+            <p><strong>①</strong> 状态是 prompt+已生成前缀，动作是下一个 token，策略是学到的语言模型 π_θ，奖励是 RM/规则对回答的打分（可加 KL、长度惩罚）；回报是整段生成获得的奖励。策略梯度来自 <code>J=E[R]</code> 对 θ 求导，利用 <code>∇π = π∇logπ</code> 得 <code>E[∇logπ(a|s)·R]</code>，减去 baseline 用优势 A=Q-V 降方差。</p>
+            <p><strong>②</strong> 由 Bradley-Terry 偏好概率 <code>σ(r_w-r_l)</code> 对偏好对做负对数似然得 <code>-logσ(r_w-r_l)</code>；PPO 目标 <code>min(r·A, clip(r,1-ε,1+ε)·A)</code>，限制新旧策略概率比 r 变化过大，避免一次更新把策略推得太远导致崩溃，同时允许在旧 rollout 上做多步更新。</p>
+            <p><strong>③</strong> GRPO 用同一 prompt 采样的一组回答的组内标准化奖励来估计优势，不需要单独的价值/critic 网络；PPO 需要 critic 估计 V/优势，并用 PPO 目标 + KL 约束训练。DPO 相对 RLHF 省掉了显式奖励模型、RL rollout 和 critic，直接用离线偏好对优化策略和参考模型的 margin，稳定简单但无法在线探索/利用在线可验证奖励。</p>
+          </details>
+        </div>
+      </div>
+
+      <p class="lesson-end"><strong>你现在能：</strong>完整讲清 RLHF/PPO/GRPO/DPO 的动机、公式、模型组成和显存差异。下一节看一个 LLM 从数据到对齐的完整训练流水线与 Scaling Law。</p>
+    </section>
+
+    <section id="m5">
+      <h2><span class="sec-num">M5</span>LLM 训练全流程、Scaling Law 与数据工程</h2>
+
+      <div class="goal">
+        <div class="g-item"><span class="g-label">学完你能</span><p>描述预训练→SFT→对齐→评测的完整流水线；用 <code>C≈6ND</code> 和 Chinchilla <code>D≈20N</code> 做训练预算估算；说清数据清洗/去重/配比/合成数据和训练稳定性的工程要点。</p></div>
+        <div class="g-item"><span class="g-label">前置</span><p>A5 交叉熵；B1/B2 训练基础；M4 对齐流程；B9 分布式。</p></div>
+        <div class="g-item"><span class="g-label">本节产出</span><p>一次算力/最优参数/推理显存的预算计算 + 一份训练数据与稳定性检查清单。</p></div>
+      </div>
+
+      <div class="warmup">
+        <div class="hd">开始前先猜</div>
+        <p>训练一个 70B 参数模型、用 1.4T token，训练总 FLOPs 大约是多少？如果只给你固定的算力预算（比如 1e24 FLOPs），Chinchilla 认为参数和 token 应该怎么分配？</p>
+        <details class="answer">
+          <summary>看答案</summary>
+          <p><code>C≈6ND = 6×70e9×1.4e12 ≈ 5.9e23 FLOPs</code>。Chinchilla 计算最优大致认为参数 N 和训练 token D 应同比例放大，<code>D≈20N</code>；结合 <code>C=6ND≈120N²</code>，给定 C 可估算 <code>N≈sqrt(C/120)</code>、<code>D≈20N</code>。比如 C=1e24 时 N 约 91B、D 约 1.83T token。</p>
+        </details>
+      </div>
+
+      <div class="lecture">
+        <h3>知识讲解：LLM 的生命周期、训练算力公式与数据工程</h3>
+
+        <h4>1. 一个 LLM 的完整训练流水线</h4>
+        <p>
+          <strong>① 数据阶段：</strong>收集网页、书籍、论文、代码、问答、多语言语料等，做文本抽取、语言识别、清洗、质量过滤、去重、去污染、安全/PII 过滤、数据配比；训练或选择 tokenizer（T2）并统计 token 分布。<strong>② 预训练（Pretraining）：</strong>在万亿级 token 上做因果语言模型（next-token prediction，T9），得到基座模型（base model）；通常在大规模 GPU 集群上用混合精度 bf16、AdamW、warmup+cosine 学习率、梯度裁剪、ZeRO/3D 并行（B2/B9），分多个阶段调整序列长度、batch 和数据配比，持续监控 loss/PPL、梯度范数和下游评测，管理 checkpoint 与故障恢复（故障时从最近 checkpoint 恢复，避免整次训练重来）。<strong>③ 监督微调（SFT）：</strong>用高质量指令-回答数据继续训练，教模型遵循指令、输出格式、领域能力（B7）。<strong>④ 偏好优化/对齐：</strong>DPO 或 RLHF（PPO/GRPO），用偏好数据或可验证奖励让输出更有用、安全、符合偏好（B7/M4）。<strong>⑤ 评测与部署：</strong>在留出评测集/基准/人工评估上测能力、幻觉、安全、延迟、成本，量化/蒸馏/剪枝后部署（A6/B8/C1/C5）。每一步都会影响最终模型，但预训练决定了基座的知识与上限，SFT/对齐塑造行为和格式；现代模型还常加长上下文继续预训练、推理能力强化（RLVR/GRPO）等阶段。
+        </p>
+
+        <h4>2. 训练算力公式 C≈6ND 与 token 预算</h4>
+        <p>
+          设模型有 N 个可训练参数（不含 embedding 的细节视情况而定），训练了 D 个 token。前向时每个参数对每个 token 参与一次乘加 → 约 <code>2N</code> FLOPs/token，因此一次前向总 FLOPs ≈ <code>2ND</code>；反向传播约是前向的 2 倍（A3），所以整个训练（前向+反向）总计算量约 <strong><code>C ≈ 6ND</code> FLOPs</strong>（不含注意力 <code>O(T²)</code> 的额外项，长序列或很大 T 时要加；也不含重计算/通信开销）。这个公式是估算训练总计算、显存/集群规模和 MFU（模型算力利用率）的基础：例如 7B 模型训练 2T token，<code>C≈6×7e9×2e12=8.4e22 FLOPs</code>；实际还要除以 GPU 峰值算力和 MFU 来估算需要多少卡时，但那是工程估算，不是固定值。
+        </p>
+        <p>
+          训练时还要算 token 数 D 与优化步数：如果每步处理 <code>batch_tokens</code> 个 token，则 <code>steps ≈ D / batch_tokens</code>；例如全局 batch 约 400 万 token、训练 2T token 就是约 50 万步。batch 大小、学习率、序列长度和模型大小共同影响收敛；大 batch 通常配合更大学习率并需要合适 warmup，过大的学习率或不稳定数据会导致 loss spike。工程上关注<strong>MFU</strong>（实际达到的 FLOPs/s 占硬件峰值比例）、吞吐（tokens/s/GPU）、通信占比（B9/C3）和显存利用率。
+        </p>
+
+        <h4>3. Scaling Law：Kaplan 与 Chinchilla，以及“训练最优 ≠ 部署最优”</h4>
+        <p>
+          Scaling law 研究“模型损失如何随参数量 N、数据量 D、计算量 C 变化”。早期 Kaplan 等（2020）发现损失随 N、D、C 呈幂律下降，并在当时建议优先增大模型参数；随后 Chinchilla（Hoffmann 等，2022）在更系统的实验中发现：在固定计算预算 C 下，参数和数据应该<strong>同比例</strong>缩放，计算最优的训练 token 数约为 <strong>D ≈ 20N</strong>（例如 70B 参数模型应训练约 1.4T token），而之前很多大模型参数过大、token 不足（训练不充分）。把 <code>C=6ND</code> 和 <code>D=20N</code> 联立得 <code>C≈120N²</code>，所以给定 C 可用 <code>N≈sqrt(C/120)</code> 估算计算最优参数量，再取 <code>D≈20N</code>。
+        </p>
+        <p>
+          但<strong>计算最优不等于部署最优</strong>：Chinchilla 只最小化训练算力给定预算，不考虑推理成本、延迟和显存。部署时一个模型要服务海量请求，参数量 N 直接决定每 token 推理 FLOPs 和权重显存（C1/C5）。所以现代模型往往故意“过度训练”（overtrain）较小模型：用远多于 20N 的 token 训练（例如 7B/8B 模型训练 2T～15T token，tokens/param 达几百到两千），用更多训练算力换取更强的能力和更低的推理成本；上节的 1.5B/3T token（2000 tokens/param）就是这种推理优先的选择。经验结论：在训练预算固定时要选合理 N/D 配比；在部署成本重要时，小模型多喂数据往往更划算；同时 scaling law 只预测平均 loss，具体下游能力、数据质量、架构/对齐会影响实际表现。
+        </p>
+
+        <h4>4. 数据工程：质量、去重、配比和污染控制</h4>
+        <p>
+          大模型训练里数据质量和配比常常比模型结构微调更重要。<strong>清洗与过滤：</strong>去掉模板/广告/乱码/低质量页面，语言识别与过滤、长度/符号/重复率启发式过滤、基于质量分类器或小模型打分筛选高质量文本；按领域（网页、代码、数学、书籍、学术、多语言）分类并设定混合比例，依据验证集 loss 调整配比（不同领域 token 数和难度差异很大）。<strong>去重：</strong>完全重复用哈希去重；近似重复常用 MinHash/LSH、SimHash 或后缀数组等方法找相似文档并去重；重复数据既浪费训练算力，又会导致模型记诵、过拟合和评测泄漏。<strong>去污染（decontamination）：</strong>训练数据里如果包含评测集题目/答案或与测试集高度相似的文本，模型在 benchmark 上分数虚高；需要在训练前过滤 n-gram 匹配/相似样本，并保持评测集干净。<strong>合成数据：</strong>用更强模型生成/改写数据、蒸馏推理链、合成问答或代码测试，能补充稀缺领域数据，但要过滤错误、避免模式单一和数据自循环（模型只用自身生成数据训练可能退化/放大偏差），最好有验证机制（rule verifier、引用、测试用例、人工抽检）。<strong>格式与效率：</strong>打包（sequence packing）把多个短样本拼成长序列提高利用率，但要防止跨样本注意；chat 模板/特殊 token 要和 tokenizer 对齐；长上下文要准备相应长文本数据。
+        </p>
+
+        <h4>5. 训练稳定性与工程运维</h4>
+        <p>
+          大模型训练常见问题：<strong>loss spike/NaN</strong>（坏数据 batch、学习率过大、fp16 溢出、注意力 logits 过大、MoE 路由坍塌等）；排查时结合 loss 曲线、每层梯度范数、激活范围、数据来源、tokens/GPU、是否更换了数据配比；常用缓解包括 bf16、梯度裁剪、调小 lr/回滚 checkpoint、过滤异常数据、加 QK-Norm、z-loss、loss scaling（fp16，A6）。<strong>checkpoint 与容错：</strong>训练大模型常需数周甚至数月，集群节点故障是常态，需要定期保存模型/优化器状态并支持自动重试/断点续训；保存的 checkpoint 还要考虑分片格式、恢复速度。 <strong>分布式并行：</strong>B9 的 DP/TP/PP/ZeRO 与 3D 并行，配合通信重叠、梯度累积；要监控 MFU、显存峰值、通信占比和负载均衡。
+        </p>
+        <p>
+          <strong>评测与迭代：</strong>预训练期间用验证集 loss/PPL 和在代码/数学/多语言等下游小评测跟踪能力；注意评测集隔离、prompt 格式一致和重复实验方差。预训练结束进入 SFT/对齐后，要防止灾难性遗忘/能力退化，保留一部分通用能力评测；上线前再做安全/幻觉/鲁棒性评测。总结一次完整 LLM 训练的“账”：训练总 FLOPs ≈6ND、参数量和 token 配比参考 Chinchilla 但按推理成本调整、数据质量/去重/配比决定上限、分布式和训练稳定性决定能否按计划完成、对齐和评测决定最终产品性能。
+        </p>
+      </div>
+
+      <h3>第 1 步 · 算一遍训练算力、Chinchilla 配比和推理权重显存</h3>
+
+      <p>
+        下面的脚本对三个模型规模算训练总 FLOPs 和 tokens/param 比例；用 Chinchilla 公式对 1e23、1e24 FLOPs 预算估算计算最优的 N 和 D；再算 1.5B/7B/70B 的 bf16 推理权重显存。先自己估算 70B/15T 的 FLOPs。
+      </p>
+
+      <figure class="code">
+        <figcaption><span class="code-file">m5_scaling.py</span><span class="tag">可运行</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code># 1) 训练算力粗估：C ≈ 6 * N * D（N 参数，D token 数）
+examples = [
+    ("1.5B / 3T tokens", 1.5e9, 3e12),
+    ("7B / 2T tokens", 7e9, 2e12),
+    ("70B / 15T tokens", 70e9, 15e12),
+]
+for name, N, D in examples:
+    C = 6 * N * D
+    print(f"{name:18s} C≈{C:.2e} FLOPs  tokens/param={D / N:.1f}")
+
+# 2) Chinchilla 计算最优：C=6ND 且 D≈20N -&gt; C≈120N^2
+for C in (1e23, 1e24):
+    N = (C / 120) ** 0.5
+    D = 20 * N
+    print(f"预算 {C:.0e}: 最优 N≈{N / 1e9:.1f}B, D≈{D / 1e12:.2f}T tokens")
+
+# 3) 推理权重显存只跟参数和字节数有关
+for N in (1.5e9, 7e9, 70e9):
+    print(f"N={N / 1e9:5.1f}B  bf16 权重 {N * 2 / 1e9:.1f} GB")</code></pre>
+      </figure>
+
+      <div class="output">1.5B / 3T tokens   C≈2.70e+22 FLOPs  tokens/param=2000.0
+7B / 2T tokens     C≈8.40e+22 FLOPs  tokens/param=285.7
+70B / 15T tokens   C≈6.30e+24 FLOPs  tokens/param=214.3
+预算 1e+23: 最优 N≈28.9B, D≈0.58T tokens
+预算 1e+24: 最优 N≈91.3B, D≈1.83T tokens
+N=  1.5B  bf16 权重 3.0 GB
+N=  7.0B  bf16 权重 14.0 GB
+N= 70.0B  bf16 权重 140.0 GB</div>
+
+      <div class="checkpoint"><span class="cp">检查点</span>三组训练算力为 <code>2.70e22 / 8.40e22 / 6.30e24 FLOPs</code>，tokens/param 为 <code>2000 / 286 / 214</code>；Chinchilla 预算估算 <code>28.9B/0.58T</code> 和 <code>91.3B/1.83T</code>；bf16 权重 <code>3.0/14.0/140.0 GB</code>。<strong>对不上怎么办：</strong><code>C=6ND</code> 忘乘 6（只算了前向 2ND）会小 3 倍；Chinchilla 的 N 公式从 <code>C=6N×20N=120N²</code> 来，如果写成 <code>C/20</code> 或忘了开方就错了；bf16 每参数 2 字节不是 4 字节。</div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv">练习</span>先算再展开</div>
+        <div class="ex-body">
+          <ol class="tasks">
+            <li>一个 13B 模型训练 1T token，训练 FLOPs 是多少？tokens/param 是多少？和 Chinchilla 的 20N 相比是充分训练还是欠训练？</li>
+            <li>如果固定算力预算 C=1e23，按 Chinchilla 公式 N 和 D 各是多少？如果你偏向推理部署想用更小模型，应该让 D 变大还是变小？参数显存会变吗？</li>
+            <li>全局 batch 设为 4M token，训练 3T token 需要约多少优化步？如果每个 step 训练吞吐是 100k tokens/s/GPU、用 1024 张卡，大约每秒能处理多少 token（仅作量级心算）？</li>
+            <li>列出 4 种数据去重/去污染的方法，并说明如果训练集混入了 benchmark 原题，会导致什么评估问题？</li>
+          </ol>
+          <details class="answer">
+            <summary>对答案与解析</summary>
+            <p><strong>①</strong> <code>C=6×13e9×1e12=7.8e22 FLOPs</code>；tokens/param=<code>1e12/13e9≈76.9</code>，约为 Chinchilla 20N 的 3.8 倍，属于过度训练（按推理优先思路合理）。</p>
+            <p><strong>②</strong> Chinchilla 估算 N≈<code>sqrt(1e23/120)≈28.9B</code>，D≈<code>20N≈0.58T</code>；如果为了部署想要更小 N，应把 D 设得比 20N 更大（用更多 token 补偿小模型），参数显存随 N 减小而变少。</p>
+            <p><strong>③</strong> 步数 = <code>3e12 / 4e6 = 750,000</code> 步。吞吐量级：<code>1024 × 100k = 1.024e8 tokens/s</code>，即约 1 亿 tokens/s；按这个吞吐训练 3T token 需要约 <code>3e12/1.024e8≈29,300 秒</code>（约 8 小时），注意这只是用来讨论单位换算和吞吐/步数关系，不含通信/故障/效率损失。</p>
+            <p><strong>④</strong> 精确哈希去重、MinHash/LSH 近似去重、后缀数组/子串匹配去重、按 n-gram 与评测集匹配去污染、质量分类器过滤等（列出任意四种即可）。若 benchmark 原题在训练集，模型会记住答案，benchmark 分数虚高但真实泛化没变，评测失去意义；也会让调参与模型选择建立在错误信号上。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv">自测</span>合上页面口述</div>
+        <div class="ex-body">
+          <ol>
+            <li>完整说出一遍 LLM 训练流程：数据→预训练→SFT→对齐→评测，每一步产出什么？</li>
+            <li>写出训练算力公式 C≈6ND 的推导，并说出 Chinchilla 的结论和“为什么还要过度训练小模型”。</li>
+            <li>大模型预训练中常见的不稳定现象及排查/缓解手段有哪些？数据工程为什么重要？</li>
+          </ol>
+          <details class="answer">
+            <summary>查看答案与解析</summary>
+            <p><strong>①</strong> 数据清洗/去重/配比/tokenizer → 基座模型（万亿 token 因果语言模型）→ SFT 指令模型 → 偏好优化/RLHF/DPO 对齐模型 → 评测/安全/量化部署；数据工程决定知识上限，SFT/对齐塑造行为，评测监控能力与退化。</p>
+            <p><strong>②</strong> 前向每参数每 token 2 FLOPs（乘加）→ 前向 2ND；反向约 2 倍 → 总 6ND。Chinchilla 指出固定算力下 N 和 D 应等比例放大，计算最优约 D≈20N（C≈120N²）。但 Chinchilla 只优化训练算力、不考虑推理成本：部署时小模型权重小、每 token FLOPs 少、显存低，因此常用远多于 20N 的 token 过度训练小模型换取推理效率，这就是 tokens/param 远大于 20 的原因。</p>
+            <p><strong>③</strong> 不稳定现象：loss spike/NaN、梯度爆炸、注意力 logits 过大、MoE 路由坍塌、坏数据、fp16 溢出、学习率/配比问题；排查看 loss、梯度范数、激活、数据来源和阶段，缓解用 bf16、梯度裁剪、QK-Norm、z-loss、调小 lr、过滤坏数据、回滚 checkpoint。数据工程决定质量/多样性和去重去污染：重复浪费算力并导致记诵泄漏，低质数据拉低能力，污染让 benchmark 虚高，配比影响各领域能力。</p>
+          </details>
+        </div>
+      </div>
+
+      <p class="lesson-end"><strong>你现在能：</strong>把 LLM 从数据、预训练、对齐到部署的完整生命周期说清楚，并用 <code>C=6ND</code>/Chinchilla 做算力与 token 预算估算。下一节补全生成模型基础：VAE/GAN/Diffusion/DiT 与多模态推理优化。</p>
+    </section>
+
+    <section id="m6">
+      <h2><span class="sec-num">M6</span>生成模型基础：VAE、GAN、Diffusion、DiT 与多模态 Infra</h2>
+
+      <div class="goal">
+        <div class="g-item"><span class="g-label">学完你能</span><p>说出 VAE、GAN、Diffusion 的基本原理和区别；解释前向加噪/反向去噪、CFG、潜空间扩散、U-Net vs DiT；算清扩散模型推理的 token/前向次数成本与常见优化手段。</p></div>
+        <div class="g-item"><span class="g-label">前置</span><p>概率与采样 A4；Transformer T1/T4；ViT M2。</p></div>
+        <div class="g-item"><span class="g-label">本节产出</span><p>一次扩散噪声调度、VAE 潜变量尺寸、DiT token 数与采样前向次数的计算。</p></div>
+      </div>
+
+      <div class="warmup">
+        <div class="hd">开始前先猜</div>
+        <p>一张 512×512 的 RGB 图像有 <code>512×512×3 = 786,432</code> 个数值。如果先用 VAE 压缩 8 倍到 4 通道潜变量，潜变量尺寸是多少？DiT 再把它切成 2×2 的 patch 当 token，会有多少个 token？</p>
+        <details class="answer">
+          <summary>看答案</summary>
+          <p>潜变量尺寸 <code>(512/8)×(512/8)×4 = 64×64×4</code>，共 16,384 个元素；按 patch=2 切成 <code>32×32 = 1024</code> 个 token。相比直接在 512×512 像素上做注意力，潜空间大幅降低了 token 数和计算量。</p>
+        </details>
+      </div>
+
+      <div class="lecture">
+        <h3>知识讲解：生成模型三大路线与扩散/DiT 的推理成本</h3>
+
+        <h4>1. 判别式 vs 生成式；VAE 与 GAN 的直觉</h4>
+        <p>
+          判别式模型学 <code>p(y|x)</code>（给定输入预测标签），生成式模型学数据分布 <code>p(x)</code> 或条件分布 <code>p(x|c)</code>，能够采样生成新样本。<strong>VAE（变分自编码器）</strong>是潜变量生成模型：编码器把输入 x 映射到隐变量分布 <code>q(z|x)</code>（通常是高斯分布的均值和方差），从中采样 z；解码器从 z 重建 x。训练目标是证据下界（ELBO）：重建项（让解码出的 x 接近原图，如 MSE/BCE）+ KL 项（让 <code>q(z|x)</code> 接近先验标准正态分布），所以既压缩又能从先验 <code>N(0,I)</code> 采样 z 经解码器生成新样本；为了可训练用重参数化技巧 <code>z=μ+σ⊙ε</code>（ε~N(0,I)），让梯度能穿过随机采样。VAE 的生成样本往往偏模糊（重构损失平均化），但它的编解码器/潜空间被扩散模型广泛用作 latent diffusion 的第一阶段。</p>
+        <p>
+          <strong>GAN（生成对抗网络）</strong>由生成器 G（噪声 z→图像）和判别器 D（判断图像真假）组成，两者玩极小极大博弈：G 想让生成样本骗过 D，D 想区分真实/生成；训练目标是 <code>min_G max_D E[log D(x)] + E[log(1-D(G(z)))]</code>。GAN 生成样本通常更清晰，但训练不稳定（模式坍塌只生成少数样本、判别器/生成器失衡、超参敏感），且难评估多样性与覆盖。现在文本到图像/视频的主流是扩散模型。</p>
+
+        <h4>2. 扩散模型：前向加噪与反向去噪</h4>
+        <p>
+          Diffusion（扩散模型）的思想是：定义一条<strong>前向加噪过程</strong>，在 T 步中逐步向真实数据 x₀ 加入少量高斯噪声，经过足够多步后数据变成近似纯噪声；然后训练一个神经网络学习<strong>反向去噪过程</strong>，从噪声出发一步步还原数据。前向过程可以用闭式公式表示：<code>x_t = sqrt(ᾱ_t)·x₀ + sqrt(1-ᾱ_t)·ε</code>，其中 ε~N(0,I)，<code>ᾱ_t = ∏_{s=1}^t (1-β_s)</code> 是预设噪声调度（β_s 随时间增大）累计信号保留系数；t=0 时 ᾱ≈1（原图），t=T 时 ᾱ≈0（几乎纯噪声）。代码用 1000 步线性 beta 从 1e-4 到 0.02，得到的 ᾱ 从 0.9999 降到接近 0，带噪信号 x_t 从约 1.0 逐渐被噪声淹没。
+        </p>
+        <p>
+          训练时随机采样 t 和噪声 ε，把加噪后的 x_t 和 t 输入去噪网络（U-Net 或 DiT），让它预测噪声 ε（或等价地预测 x₀/分数），损失是简单的去噪均方误差 <code>||ε - ε_θ(x_t, t)||²</code>（DDPM 简化目标，权重化后可得到更好的生成质量）。采样（推理）时从纯噪声 x_T 出发，用训练好的网络迭代去噪 T 步得到 x₀；可以用更高效的采样器（DDIM、DPM-Solver、Euler 等）减少步数，通常 20～50 步能得到好结果。<strong>Classifier-Free Guidance（CFG）</strong>在采样时同时算有条件（如文本条件）和无条件预测，按 <code>ε = ε_uncond + w·(ε_cond - ε_uncond)</code> 组合，w（guidance scale）越大越贴合提示词但可能牺牲多样性和过饱和；实现上常把条件和无条件拼成一个 batch 一次前向，或做两次前向，计算约翻倍。潜空间扩散（Latent Diffusion，如 Stable Diffusion）先用 VAE 把图像压缩到低维潜空间，在潜变量上做扩散，生成后再用 VAE 解码器还原，极大减少计算量（如 512×512 → 64×64×4）。
+        </p>
+
+        <h4>3. U-Net 与 DiT：扩散模型的主干网络</h4>
+        <p>
+          早期扩散模型用 <strong>U-Net</strong>作为去噪网络：编码器逐步下采样提取多尺度特征、解码器逐步上采样恢复分辨率，同尺度之间有跳跃连接；每个 block 里嵌有卷积/注意力并注入时间步 t 的 embedding（以及文本/类别条件）。<strong>DiT（Diffusion Transformer）</strong>把主干换成 Transformer：把潜变量切成 patch（如 2×2）成 token 序列，送入标准 Transformer block，用 adaLN-Zero（自适应层归一化，用时间步/类别条件生成 scale/shift/gate）注入条件；输出还原成 patch 预测噪声/速度。DiT 继承了 Transformer 的可扩展性和 GPU 友好性，在 ImageNet/文生图上 scaling 效果很好，是当前图像/视频生成的主流架构之一。文生图条件注入方式有 cross-attention（文本 token 作为 K/V，图像 token 作为 Q）或 adaLN 调制（把文本/时间 embedding 映射成归一化参数）；多模态模型如 LLaVA 用 CLIP/ViT 视觉编码器提取图像特征，经投影层转成视觉 token 送入 LLM；CLIP 通过图文对比学习对齐图像/文本表示；Whisper 用 Transformer Encoder-Decoder 做语音识别。
+        </p>
+
+        <h4>4. 扩散模型的推理成本与优化（Infra 视角）</h4>
+        <p>
+          与 LLM 自回归逐 token 生成不同，扩散模型推理是<strong>固定步数的迭代去噪</strong>：每步通常要做一次（CFG 时两次）较大的网络前向，模型输入是整张图/整个潜变量序列（所有 token 同时计算），没有 KV Cache，但计算量集中在每一步的卷积/注意力/DiT token 上。以 50 步 + CFG=2 为例，需要 100 次模型前向；如果做步数蒸馏到 4 步，只需 8 次前向，计算减少约 12.5 倍。常见推理优化：
+        </p>
+        <ul>
+          <li><strong>减少采样步数：</strong>更好的 ODE/SDE 求解器（DDIM/Euler/DPM-Solver）、步数蒸馏（progressive distillation、consistency models、LCM、DMD 等把多步教师蒸馏成少步/一步学生）。</li>
+          <li><strong>CFG 优化：</strong>条件/无条件 batch 合并成一次前向可能仍算双倍计算，但提高 GPU 利用率；有些方法做 guidance 蒸馏（guidance-distilled）去掉 CFG 双倍成本。</li>
+          <li><strong>潜空间与模型压缩：</strong>latent diffusion 降分辨率；权重量化/激活量化（FP8/INT8）、剪枝、知识蒸馏；用更小或蒸馏的 UNet/DiT。</li>
+          <li><strong>系统优化：</strong>FlashAttention/融合算子、分块/并行（多卡张量/序列并行）、缓存（跨步特征复用/DeepCache）、批处理/调度、减少内存峰值；视频生成 token 数是“帧数×每帧 token”，需要注意时序注意力和显存/并行。</li>
+        </ul>
+        <p>
+          对比 LLM 推理：LLM 是自回归串行生成，瓶颈常在 decode 带宽和 KV Cache，优化围绕 KV/权重访存、连续批处理、投机解码；扩散模型是一次性固定步数迭代，瓶颈在各步大前向算力/显存和步数，优化围绕步数蒸馏、CFG、潜空间压缩和量化。两者都需要算清“每步模型大小 × 需要多少次前向”的总计算账。
+        </p>
+      </div>
+
+      <h3>第 1 步 · 看扩散噪声调度、潜变量 token 数与采样成本</h3>
+
+      <p>
+        下面的脚本做三件事：① 用 1000 步线性 beta 模拟前向扩散，打印几个时刻的 ᾱ 和带噪标量 x_t（x0=1、固定 eps）；② 算 512×512 RGB 图像经 VAE 压缩 8 倍后的潜变量尺寸、元素数，以及 DiT patch=2 时的 token 数；③ 算 50 步 + CFG=2 的模型前向次数，以及蒸馏到 4 步后的次数。先预测 t 增大时 ᾱ 和 x_t 怎么变。
+      </p>
+
+      <figure class="code">
+        <figcaption><span class="code-file">m6_diffusion.py</span><span class="tag">可运行</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>import numpy as np
+
+# 1) 前向扩散：给标量信号逐步加噪声
+T = 1000
+betas = np.linspace(1e-4, 0.02, T)
+alpha_bar = np.cumprod(1 - betas)
+x0 = 1.0
+eps = np.random.default_rng(0).normal()
+for t in (0, 250, 500, 750, 999):
+    a = alpha_bar[t]
+    xt = np.sqrt(a) * x0 + np.sqrt(1 - a) * eps
+    print(f"t={t:3d}  alpha_bar={a:.4f}  x_t={xt:.3f}")
+
+# 2) 潜空间扩散尺寸：512x512 RGB，VAE 压缩 8 倍，潜变量 4 通道
+latent_h, latent_w, latent_c = 512 // 8, 512 // 8, 4
+print("VAE 潜变量尺寸:", (latent_h, latent_w, latent_c),
+      " 元素数:", latent_h * latent_w * latent_c)
+patch = 2
+tokens = (latent_h // patch) * (latent_w // patch)
+print("DiT patch=2 时 token 数:", tokens)
+
+# 3) 采样成本：CFG 需要每步两次前向
+steps, cfg = 50, 2
+print("50 步 + CFG=2 模型前向次数:", steps * cfg)
+print("步数蒸馏到 4 步后:", 4 * cfg, " 次，减少", 50 / 4, "倍")</code></pre>
+      </figure>
+
+      <div class="output">t=  0  alpha_bar=0.9999  x_t=1.001
+t=250  alpha_bar=0.5214  x_t=0.809
+t=500  alpha_bar=0.0778  x_t=0.400
+t=750  alpha_bar=0.0033  x_t=0.183
+t=999  alpha_bar=0.0000  x_t=0.132
+VAE 潜变量尺寸: (64, 64, 4)  元素数: 16384
+DiT patch=2 时 token 数: 1024
+50 步 + CFG=2 模型前向次数: 100
+步数蒸馏到 4 步后: 8  次，减少 12.5 倍</div>
+
+      <div class="checkpoint"><span class="cp">检查点</span>ᾱ 应随 t 从 0.9999 降到接近 0，x_t 从约 1.0 被噪声主导；VAE 潜变量 <code>(64,64,4)</code>、元素 <code>16384</code>、DiT token <code>1024</code>；前向次数 <code>100</code>，蒸馏到 4 步后 <code>8</code> 次、减少 <code>12.5</code> 倍。<strong>对不上怎么办：</strong>如果 ᾱ 递增，检查用的是 <code>1-betas</code> 的累积乘积；如果潜变量尺寸写成 512/8×512/8×3，注意 VAE 潜变量通道通常是 4（压缩后的通道由模型配置决定，这里取 4）；DiT token 数按潜变量空间尺寸除以 patch 再平方，不是用原图像素。</div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv">练习</span>先算再展开</div>
+        <div class="ex-body">
+          <ol class="tasks">
+            <li>如果生成 1024×1024 RGB 图像，VAE 同样压缩 8 倍到 4 通道，DiT patch=2，token 数变成多少？相比 512×512 增加几倍？</li>
+            <li>如果把扩散采样从 50 步降到 20 步、CFG 保持不变，模型前向次数减少多少？如果同时做 CFG 蒸馏（去掉 CFG 的 2 倍），20 步总前向多少次？</li>
+            <li>VAE 的 ELBO 包含哪两项？各自起什么作用？为什么重参数化技巧是必要的？</li>
+            <li>扩散模型和 LLM 的推理瓶颈/优化手段有什么不同？各举三个优化手段。</li>
+          </ol>
+          <details class="answer">
+            <summary>对答案与解析</summary>
+            <p><strong>①</strong> 1024/8=128，潜变量 <code>(128,128,4)</code>；patch=2 → <code>64×64=4096</code> 个 token，是 512 时 1024 的 4 倍（分辨率翻倍，token 数随面积 4 倍）。</p>
+            <p><strong>②</strong> 50 步×2=100 次 → 20 步×2=40 次，减少 60%；如果 CFG 蒸馏去掉双倍，20 步只需 20 次，比原来 100 次减少 80%。</p>
+            <p><strong>③</strong> ELBO = 重建项（解码器从 z 生成 x 的重构误差，如 MSE/BCE）+ KL 项（编码分布 <code>q(z|x)</code> 接近先验 N(0,I)，让潜空间规整、可从先验采样生成）。重参数化把采样写成 <code>z=μ+σ⊙ε</code>，随机性转移到不依赖参数的 ε，使 μ、σ 可获得梯度、能用反向传播训练。</p>
+            <p><strong>④</strong> 扩散：固定步数迭代大前向、CFG 双倍、潜空间 token 规模；优化有步数蒸馏/更少步采样器、CFG 蒸馏或 batch 合并、latent diffusion/量化/剪枝、缓存/算子融合/并行。LLM：自回归串行、decode 权重读带宽与 KV Cache；优化有增大 batch/连续批处理、量化、投机解码、GQA/PagedAttention/FlashAttention。两者都要从“权重/激活/前向次数”算总成本。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv">自测</span>合上页面口述</div>
+        <div class="ex-body">
+          <ol>
+            <li>VAE、GAN、Diffusion 各自的生成原理和主要优缺点是什么？</li>
+            <li>扩散模型的前向过程、训练目标和反向采样分别是什么？CFG 起什么作用？</li>
+            <li>DiT 相比 U-Net 有什么变化？多模态 LLM 中视觉 token 怎么进入语言模型？</li>
+          </ol>
+          <details class="answer">
+            <summary>查看答案与解析</summary>
+            <p><strong>①</strong> VAE：编码器压缩到高斯潜变量、解码器重建，优化重建+KL（ELBO），可采样但样本常偏模糊；GAN：生成器与判别器对抗博弈，样本清晰但训练不稳定/模式坍塌；Diffusion：一步步加噪再学习反向去噪，训练目标稳定、生成质量高、可控性好，代价是采样需多步迭代/计算大。</p>
+            <p><strong>②</strong> 前向：按噪声调度逐步加高斯噪声，<code>x_t=√ᾱ_t x_0+√(1-ᾱ_t)ε</code>；训练：网络预测噪声/速度，最小化去噪 MSE <code>||ε-ε_θ(x_t,t)||²</code>；反向：从 x_T 噪声逐步去噪（DDPM/DDIM/更少步采样器）。CFG 将条件与无条件预测按 guidance scale 组合，提高提示词/mode 条件一致性，代价是额外前向并可能降低多样性。</p>
+            <p><strong>③</strong> DiT 用 Transformer 替换 U-Net，把潜变量 patch 化成 token 序列，用 adaLN 注入时间步/类条件，scaling 和硬件利用更好；多模态 LLM 用 ViT/CLIP 类视觉编码器把图像变成视觉 token（或特征向量），再通过 MLP/投影/交叉注意力映射到 LLM 的隐藏维，与文本 token 拼接一起送入语言模型，视觉 token 数量会占上下文长度和 KV/显存预算。</p>
+          </details>
+        </div>
+      </div>
+
+      <p class="lesson-end"><strong>你现在能：</strong>讲清 VAE/GAN/Diffusion/DiT 的原理、扩散模型推理成本与优化手段，并和 LLM 推理瓶颈做对比。至此 Part M 的 ML/DL 基础补全完成，你可以继续用速查卡和阶段过关任务复习。</p>
+    </section>
+
+
     <section id="part-c">
       <h2>Part C · 系统与算账：把“感觉慢”变成可计算的瓶颈</h2>
       <p>
@@ -6122,7 +7081,7 @@ print("输出 shape:", out.shape)</code></pre>
         <p>当天学完：完成检查点、练习和自测。隔天：只重做每节的“自测”和“轮到你写”，不要重读全文。一周后：用速查卡遮住右列自测，并混做 D 板块的题（比如今天哈希+采样+显存预算，不要只练一类）。混合练习会让大脑每次重新判断用哪招，比刷同类型题更能形成长期记忆。</p>
       </div>
 
-      <p class="lesson-end"><strong>你现在能：</strong>按五步法讲清一道手撕题，并用白纸自测发现和修补盲点。学完所有 35 节后，去做最后一节对照表里的阶段过关任务。</p>
+      <p class="lesson-end"><strong>你现在能：</strong>按五步法讲清一道手撕题，并用白纸自测发现和修补盲点。学完所有 41 节后，去做最后一节对照表里的阶段过关任务。</p>
     </section>
 
     <section id="cheatsheet">
@@ -6222,6 +7181,23 @@ print("输出 shape:", out.shape)</code></pre>
         </table>
       </div>
 
+      <h3>传统 ML 算法速查（面试够用版）</h3>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>算法</th><th>一句话原理 / 损失 / 假设</th><th>Infra 面试怎么答</th></tr></thead>
+          <tbody>
+            <tr><td>线性回归 / 逻辑回归</td><td>线性打分；MSE / BCE/CE；输出加 sigmoid/softmax</td><td>会写损失和梯度（<code>p-y</code>），知道是很多深度模型输出层的基础；正则/特征缩放</td></tr>
+            <tr><td>决策树 / 随机森林</td><td>按特征阈值递归划分，树集成用 bagging 降低方差</td><td>偏差方差、过拟合剪枝/深度控制；表格数据 baseline，不必手推所有分裂公式</td></tr>
+            <tr><td>GBDT / XGBoost / LightGBM</td><td>每棵树拟合前面模型的负梯度/残差，boosting 降低偏差</td><td>和随机森林差别（bagging vs boosting）、偏差方差、特征重要性与调参直觉</td></tr>
+            <tr><td>SVM</td><td>最大化分类间隔，核函数处理非线性</td><td>低优先：知道最大间隔、核技巧、对偶形式的概念即可</td></tr>
+            <tr><td>k-means / 层次聚类</td><td>迭代分配样本到最近中心再更新中心；距离度量</td><td>低优先：无监督、k 选择、对初始化和尺度敏感</td></tr>
+            <tr><td>PCA / 降维</td><td>找方差最大方向：协方差矩阵特征向量 / 数据矩阵 SVD</td><td>能联系 A2 的 SVD 与特征值，解释“降维/去相关/保留主要方差”</td></tr>
+            <tr><td>朴素贝叶斯</td><td>贝叶斯公式 + 给定类别特征条件独立假设</td><td>低优先：文本分类 baseline，理解先验/似然/后验</td></tr>
+          </tbody>
+        </table>
+      </div>
+
       <div class="note">
         <div class="hd">30 秒回答一个 Infra 概念的口述模板</div>
         <p>① <strong>定义一句：</strong>它是什么、解决什么问题。<br>
@@ -6236,7 +7212,7 @@ print("输出 shape:", out.shape)</code></pre>
       <h2><span class="sec-num">99</span>学习路线：按阶段过关，别按页数赶进度</h2>
 
       <p>
-        建议按 <strong>A → B → T → C → D</strong> 的顺序，每节走完“目标 → 热身 → 读完整知识讲解 → 做步骤到检查点 → 自己写 → 自测”。T 板块是 Transformer 架构全解析，建议在 B5/B6 之后集中学；D 板块不需要整块时间，可以穿插每天做 1～2 题保持手感。不要按“今天看了 5 节”衡量进度，按“今天做通了几个检查点、能默写几个函数”衡量。
+        建议按 <strong>A → B → T → M → C → D</strong> 的顺序，每节走完“目标 → 热身 → 读完整知识讲解 → 做步骤到检查点 → 自己写 → 自测”。T 板块是 Transformer 架构全解析，建议在 B5/B6 之后集中学；M 板块补全 ML/DL 基础、对齐、训练流程与生成模型，可在 T 之后集中学；D 板块不需要整块时间，可以穿插每天做 1～2 题保持手感。不要按“今天看了 5 节”衡量进度，按“今天做通了几个检查点、能默写几个函数”衡量。
       </p>
 
       <div class="table-wrap">
@@ -6246,6 +7222,7 @@ print("输出 shape:", out.shape)</code></pre>
             <tr><td><strong>A 数学</strong></td><td>A1–A6：形状/FLOPs、SVD/投影、梯度、采样、信息论、精度量化</td><td>手算一个线性层的参数量/显存/FLOPs；手推一次 w、b 梯度并数值对拍；算出 7B 各精度显存和量化误差</td></tr>
             <tr><td><strong>B 模型</strong></td><td>B1–B9：泛化、优化器、归一化、初始化、注意力、KV Cache、微调、量化、并行</td><td>算出 1.5B 模型每 token KV 与 8 并发显存；手写 LN 与因果注意力；算 LoRA 参数与 DPO loss；算 7B ZeRO-1 每卡状态</td></tr>
             <tr><td><strong>T Transformer</strong></td><td>T1–T10：分词与位置编码、Block 与 MLP、注意力变体、训练稳定性、现代 LLM 组装、三大家族、MoE 与长上下文</td><td>画出完整 decoder-only 数据流与形状；精确算出 Qwen2.5-1.5B 参数量；手写 RoPE/因果注意力/GQA/SwiGLU 小实现；说清三类掩码与 MoE/长上下文方案</td></tr>
+            <tr><td><strong>M ML/DL 基础</strong></td><td>M1–M6：MLP/反向传播、CNN/RNN/LSTM/ViT、评价指标、RLHF/PPO/GRPO/DPO、Scaling Law/数据工程、VAE/GAN/Diffusion/DiT</td><td>手推两层 MLP 梯度并数值对拍；算卷积/ViT/MLP 成本；算 precision/recall/F1、pass@k；算 PPO clip/GRPO 优势/四种方法显存；用 <code>C=6ND</code> 与 Chinchilla 做预算；说清扩散模型推理优化</td></tr>
             <tr><td><strong>C 系统</strong></td><td>C1–C6：Roofline、GPU 执行模型、集合通信、调度、显存预算、验证测量</td><td>算出 decode 吞吐上限；算 AllReduce 效率；算 6GB 卡 2048 并发；写出一次 allclose 对拍和 warmup 计时流程</td></tr>
             <tr><td><strong>D 手撕</strong></td><td>D1–D4：复杂度、五模板、AI 手撕、面试表达</td><td>白纸写出五个模板和五个手写函数；用五步法讲清一道题并主动检查边界</td></tr>
           </tbody>
@@ -6269,6 +7246,9 @@ print("输出 shape:", out.shape)</code></pre>
             <tr><td>T1–T5</td><td>M1 tiny GPT、M5 算子（GEMM/激活）</td><td>Transformer 数据流与形状、BPE/embedding、位置编码、Block 组装、SwiGLU 参数账</td></tr>
             <tr><td>T6–T8</td><td>M1、M4 推理服务、M5 算子专项</td><td>MHA/GQA/MLA 与 KV Cache、训练稳定性、Qwen/Llama 现代 Block 逐项参数账</td></tr>
             <tr><td>T9–T10</td><td>M1、M4、M13</td><td>Encoder/Decoder/Enc-Dec 掩码与训练目标、MoE 参数/激活账、长上下文方案</td></tr>
+            <tr><td>M1 / M2</td><td>M1 tiny GPT、M5 算子（GEMM）</td><td>MLP 反向传播、参数量/FLOPs、CNN/RNN/ViT 成本与取舍</td></tr>
+            <tr><td>M3 / M4 / M5</td><td>M13 DPO、M14 训练/评测、M4 服务评测</td><td>分类/LLM 指标、RLHF/PPO/GRPO/DPO、Scaling Law 与数据工程</td></tr>
+            <tr><td>M6</td><td>专题 MM、扩散/多模态相关</td><td>VAE/GAN/Diffusion/DiT、多模态 token、扩散模型推理优化</td></tr>
             <tr><td>C1 / C5</td><td>M4 推理服务、M7 调优</td><td>roofline、6GB 显存预算与降级顺序、PagedAttention</td></tr>
             <tr><td>C2</td><td>M5 算子入门、算子专项 O1–O9</td><td>warp / occupancy / 合并访存 / 共享内存分块</td></tr>
             <tr><td>C3 / C4</td><td>M11 多卡推理、M14 通信、专题 S 服务进阶</td><td>扩展效率、AllReduce 通信量、TTFT/TPOT、continuous batching</td></tr>
@@ -6289,7 +7269,7 @@ print("输出 shape:", out.shape)</code></pre>
 
       <div class="callout note" style="margin-top:1.2rem">
         <div class="hd">和专精方向的关系</div>
-        <p>你的主线是<strong>推理引擎与推理优化</strong>，深入是<strong>算子/CUDA</strong>。<strong>B5、B6、T1–T8、C1、C4、C5</strong> 是推理引擎的数学与架构地基（注意力、KV Cache、Transformer 各组件、带宽瓶颈、调度指标、显存预算），<strong>A6、B8、T7、C2、C6</strong> 是算子/量化的地基（精度、量化误差、GPU 执行模型、验证方法）。学完这些再去看 curriculum 的 M4/M7/SD 和 M5/算子专项，会顺很多；面试前用速查卡和 D4 的白纸自测过一遍，能脱稿讲清就说明真的补上了。</p>
+        <p>你的主线是<strong>推理引擎与推理优化</strong>，深入是<strong>算子/CUDA</strong>。<strong>B5、B6、T1–T8、M1–M6、C1、C4、C5</strong> 是推理引擎的数学与架构地基（注意力、KV Cache、Transformer 各组件、ML/DL 基础、对齐与训练流程、带宽瓶颈、调度指标、显存预算），<strong>A6、B8、T7、C2、C6</strong> 是算子/量化的地基（精度、量化误差、GPU 执行模型、验证方法）。学完这些再去看 curriculum 的 M4/M7/SD 和 M5/算子专项，会顺很多；面试前用速查卡和 D4 的白纸自测过一遍，能脱稿讲清就说明真的补上了。</p>
       </div>
     </section>
 
