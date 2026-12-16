@@ -1,0 +1,1254 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>第 2 章 · 函数与引用</title>
+<link rel="stylesheet" href="./assets/style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="brand" href="./index.html"><span class="dot"></span>C++ 快速入门</a>
+    <nav class="topnav">
+      <a href="./index.html">首页</a>
+      <a href="./ch01-basics.html">1 基础</a>
+      <a href="./ch02-functions.html" class="on">2 函数</a>
+      <a href="./ch03-memory.html">3 内存</a>
+      <a href="./ch04-oop.html">4 对象</a>
+      <a href="./ch05-stl.html">5 STL</a>
+      <a href="./ch06-modern.html">6 现代</a>
+      <a href="./ch07-engineering.html">7 工程</a>
+    </nav>
+  </div>
+</header>
+
+<div class="hero">
+  <div class="kicker">Chapter 02</div>
+  <h1>函数与引用：<span class="grad">数据是怎么在函数之间流动的</span></h1>
+  <p class="lede">
+    这一章的核心只有一个问题：<strong>调用一个函数时，参数到底发生了什么</strong>。
+    搞懂这个问题，你就能解释「为什么我的 swap 没生效」「为什么改函数参数没影响外面」「为什么有人传裸值有人传引用」。
+    顺便把重载、默认参数、命名空间、递归一次性拿下。
+  </p>
+  <div class="meta-line">
+    <span>· 预计用时 3 小时</span>
+    <span>· 练习 9 题</span>
+    <span>· 配套源码 code/ch02_functions.cpp</span>
+  </div>
+</div>
+
+<div class="layout">
+
+  <aside class="toc">
+    <div class="toc-title">本章目录</div>
+    <a href="#s1">2.1 函数的解剖</a>
+    <a href="#s2">2.2 声明与定义</a>
+    <a href="#s3">2.3 值传递：拷贝一份</a>
+    <a href="#s4">2.4 引用传递：给变量起外号</a>
+    <a href="#s5">2.5 const 引用：默认选择</a>
+    <a href="#s6">2.6 默认参数</a>
+    <a href="#s7">2.7 函数重载</a>
+    <a href="#s8">2.8 命名空间</a>
+    <a href="#s9">2.9 递归</a>
+    <a href="#s10">2.10 函数指针与 std::function</a>
+    <a href="#ex">2.11 练习（9 题）</a>
+  </aside>
+
+  <main>
+
+    <section id="s1">
+      <h2><span class="sec-num">2.1</span>函数的解剖</h2>
+
+      <figure class="code">
+        <figcaption><span class="code-file">anatomy.cpp</span><span class="tag">可编译</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;iostream&gt;
+
+//  返回类型  函数名  参数列表（每个参数都有类型和名字）
+//     ↓        ↓        ↓
+int  compute(int a, int b) {
+    int sum = a + b;
+    return sum;        // return 做两件事：把值送回去 + 立刻结束函数
+}
+
+void print_line() {    // void 表示"不返回值"
+    std::cout &lt;&lt; "----------\n";
+}
+
+int main() {
+    print_line();
+    int r = compute(3, 4);
+    std::cout &lt;&lt; "r = " &lt;&lt; r &lt;&lt; "\n";
+    print_line();
+    return 0;
+}</code></pre>
+      </figure>
+
+      <div class="output">----------
+r = 7
+----------</div>
+
+      <h3>return 的三个细节</h3>
+
+      <ul>
+        <li><strong>return 会立刻结束函数</strong>，后面的代码不执行。所以「提前返回」可以代替嵌套的 if。</li>
+        <li><strong><code>void</code> 函数里也可以写 <code>return;</code></strong>（不带值），同样起提前结束的作用。</li>
+        <li><strong>非 <code>void</code> 函数如果漏了 return，是未定义行为。</strong>编译器可能给个警告，也可能一声不响返回垃圾值。</li>
+      </ul>
+
+      <figure class="code">
+        <figcaption><span class="code-file">early_return.cpp</span><span class="tag">可编译</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;iostream&gt;
+
+// 不推荐的写法：层层嵌套
+int grade_nested(int score) {
+    int g = 0;
+    if (score &gt;= 0 &amp;&amp; score &lt;= 100) {
+        if (score &gt;= 60) {
+            g = 1;
+        } else {
+            g = 2;
+        }
+    } else {
+        g = -1;
+    }
+    return g;
+}
+
+// 推荐的写法：把异常情况在前面用 return 挡掉，正常逻辑一路平坦
+int grade_flat(int score) {
+    if (score &lt; 0 || score &gt; 100) return -1;   // 非法输入先挡掉
+    if (score &gt;= 60) return 1;
+    return 2;
+}
+
+int main() {
+    std::cout &lt;&lt; grade_nested(75) &lt;&lt; " " &lt;&lt; grade_flat(75) &lt;&lt; "\n";
+    std::cout &lt;&lt; grade_nested(-5) &lt;&lt; " " &lt;&lt; grade_flat(-5) &lt;&lt; "\n";
+    return 0;
+}</code></pre>
+      </figure>
+
+      <div class="output">1 1
+-1 -1</div>
+
+      <p>这种「<strong>卫语句</strong>（guard clause）先处理边界，再走主逻辑」的写法在真实工程里是主流。vLLM 的 C++ 代码里随处可见：先 <code>if (input is invalid) throw ...;</code>，然后才进入正题。</p>
+    </section>
+
+    <section id="s2">
+      <h2><span class="sec-num">2.2</span>声明与定义</h2>
+
+      <p>这是新手第一次遇到 <code>undefined reference</code> 报错的根源，必须搞清楚。</p>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th></th><th>声明（declaration）</th><th>定义（definition）</th></tr></thead>
+          <tbody>
+            <tr><td>作用</td><td>告诉编译器「有这么个东西，签名长这样」</td><td>真正给出实体内容</td></tr>
+            <tr><td>形态</td><td>以分号结尾，没有函数体</td><td>有函数体 / 有初始值</td></tr>
+            <tr><td>能否重复</td><td>可以重复多次</td><td>全程序只能有一份（ODR）</td></tr>
+            <tr><td>例子</td><td><code>int add(int, int);</code></td><td><code>int add(int a, int b) { return a + b; }</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>为什么要先声明</h3>
+
+      <p>C++ 是<strong>单遍扫描</strong>的：编译器从上往下读，读到 <code>main</code> 里调用 <code>add</code> 时，必须已经知道 <code>add</code> 的签名（参数类型、返回类型），否则无法检查调用是否合法。</p>
+
+      <figure class="code">
+        <figcaption><span class="code-file">forward_decl.cpp</span><span class="tag">可编译</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;iostream&gt;
+
+int add(int a, int b);       // 前置声明：先跟编译器打个招呼
+
+int main() {
+    std::cout &lt;&lt; add(2, 3) &lt;&lt; "\n";   // 此时 add 的定义还没出现，但已声明，可以调用
+    return 0;
+}
+
+int add(int a, int b) {      // 定义可以放在后面
+    return a + b;
+}</code></pre>
+      </figure>
+
+      <p>把 <code>int add(int a, int b);</code> 这一行删掉再编译，会看到：</p>
+
+      <div class="output">error: 'add' was not declared in this scope</div>
+
+      <p>注意这是<strong>编译错误</strong>（预处理/编译阶段），不是链接错误。而如果是「声明了但没写定义」，编译能过，链接时才炸：</p>
+
+      <div class="output">undefined reference to `add(int, int)'
+collect2.exe: error: ld returned 1 exit status</div>
+
+      <div class="tip">
+        <div class="hd">两种错误，两种排查方向</div>
+        <p><strong>was not declared</strong>（编译期）：忘了 include 头文件，或者拼错了名字，或者函数定义在后面的文件里但没声明。</p>
+        <p><strong>undefined reference</strong>（链接期）：声明了却没有定义——常见于「只写了 .h 忘了写 .cpp」或「编译命令里漏了一个 .cpp 文件」。</p>
+      </div>
+
+      <h3>参数名在声明里可以省略</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">decl_style.cpp</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>int add(int, int);              // 合法：声明里只需要类型
+int add(int a, int b);          // 也合法，而且更推荐（能自解释）
+void log(const std::string&amp; msg);   // 声明必须包含引用符号，那是类型的一部分</code></pre>
+      </figure>
+
+      <p>注意：参数<strong>名字</strong>可以省，但 <code>&amp;</code>、<code>const</code>、<code>*</code> 这些是类型的一部分，绝对不能省。</p>
+    </section>
+
+    <section id="s3">
+      <h2><span class="sec-num">2.3</span>值传递：拷贝一份</h2>
+
+      <p>先看这段「看起来应该能交换，实际不能」的代码。它是理解参数传递的最佳入口。</p>
+
+      <figure class="code">
+        <figcaption><span class="code-file">swap_fail.cpp</span><span class="tag">可编译，结果是错的</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;iostream&gt;
+
+void swap_by_value(int a, int b) {
+    int temp = a;
+    a = b;
+    b = temp;
+    std::cout &lt;&lt; "  函数内: a=" &lt;&lt; a &lt;&lt; " b=" &lt;&lt; b &lt;&lt; "\n";
+}
+
+int main() {
+    int x = 1, y = 2;
+    std::cout &lt;&lt; "调用前: x=" &lt;&lt; x &lt;&lt; " y=" &lt;&lt; y &lt;&lt; "\n";
+    swap_by_value(x, y);
+    std::cout &lt;&lt; "调用后: x=" &lt;&lt; x &lt;&lt; " y=" &lt;&lt; y &lt;&lt; "\n";   // x 和 y 完全没变！
+    return 0;
+}</code></pre>
+      </figure>
+
+      <div class="output">调用前: x=1 y=2
+  函数内: a=2 b=1
+调用后: x=1 y=2</div>
+
+      <h3>为什么没生效：内存图</h3>
+
+      <p>调用 <code>swap_by_value(x, y)</code> 时，编译器做的是<strong>复制</strong>：</p>
+
+      <div class="note">
+        <div class="hd">内存视角（把栈想象成两排抽屉）</div>
+        <p><strong>main 的栈帧</strong>：<code>x</code> 抽屉里放 1，<code>y</code> 抽屉里放 2。<br>
+        <strong>swap_by_value 的栈帧</strong>：新建两个抽屉 <code>a</code> 和 <code>b</code>，把 x、y 的<strong>值</strong>抄进去，变成 a=1、b=2。</p>
+        <p>函数里交换的是 <code>a</code> 和 <code>b</code> 这两个<strong>新抽屉</strong>里的东西。函数返回时，这两个抽屉被销毁。<code>x</code> 和 <code>y</code> 抽屉里的东西从头到尾没人碰过。</p>
+        <p>关键点：<strong>参数是独立的变量</strong>，它们和实参只是「值相同」，不是「同一个东西」。</p>
+      </div>
+
+      <h3>值传递的两个特性</h3>
+
+      <ul>
+        <li><strong>安全</strong>：函数改不了外面的变量，副作用可控。这是值传递的最大优点。</li>
+        <li><strong>有拷贝成本</strong>：参数如果是大对象（比如一个 100MB 的 buffer），每次调用都要复制 100MB。</li>
+      </ul>
+
+      <p>所以结论不是「值传递不好」，而是：<strong>小对象（int、double、指针）用值传递；大对象要看情况</strong>。下一节讲引用。</p>
+    </section>
+
+    <section id="s4">
+      <h2><span class="sec-num">2.4</span>引用传递：给变量起外号</h2>
+
+      <h3>引用是什么</h3>
+
+      <p>引用（reference）就是变量的<strong>别名</strong>。就像你叫「张三」，队友叫你「老张」，叫的是同一个人。</p>
+
+      <figure class="code">
+        <figcaption><span class="code-file">ref_basic.cpp</span><span class="tag">可编译</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;iostream&gt;
+
+int main() {
+    int a = 10;
+    int&amp; r = a;        // r 是 a 的引用（别名），&amp; 在这里不是"取地址"
+
+    r = 20;            // 改 r 就是改 a
+    std::cout &lt;&lt; "a = " &lt;&lt; a &lt;&lt; "\n";            // 20
+
+    std::cout &lt;&lt; "地址相同: " &lt;&lt; (&amp;a == &amp;r) &lt;&lt; "\n";   // 1 (true)
+    std::cout &lt;&lt; "sizeof 相同: " &lt;&lt; (sizeof(a) == sizeof(r)) &lt;&lt; "\n";  // 1
+    return 0;
+}</code></pre>
+      </figure>
+
+      <div class="output">a = 20
+地址相同: 1
+sizeof 相同: 1</div>
+
+      <p>引用<strong>不是新变量</strong>，不占独立空间，<code>&amp;a == &amp;r</code> 证明它们地址完全一样。</p>
+
+      <h3>引用的三条铁律</h3>
+
+      <ol>
+        <li><strong>必须在定义时初始化</strong>：<code>int&amp; r;</code> 是编译错误。引用一旦绑定就不能改。</li>
+        <li><strong>不能改绑</strong>：<code>r = b;</code> 是「把 b 的值赋给 a」，不是「让 r 指向 b」。</li>
+        <li><strong>没有「空引用」</strong>：引用必须绑定到一个真实存在的对象上。</li>
+      </ol>
+
+      <figure class="code">
+        <figcaption><span class="code-file">ref_rules.cpp</span><span class="tag">编译会报错</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>int a = 1, b = 2;
+
+int&amp; r1;          // 错误：引用必须初始化
+int&amp; r2 = a;      // OK
+r2 = b;           // 这不是改绑！是把 b 的值(2)赋给 a，现在 a 也是 2
+
+// 想表达"可能不指向任何对象"？用指针，别用引用</code></pre>
+      </figure>
+
+      <h3>用引用修复 swap</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">swap_ok.cpp</span><span class="tag">可编译</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;iostream&gt;
+
+void swap_by_ref(int&amp; a, int&amp; b) {
+    int temp = a;
+    a = b;
+    b = temp;
+}
+
+int main() {
+    int x = 1, y = 2;
+    swap_by_ref(x, y);
+    std::cout &lt;&lt; "x=" &lt;&lt; x &lt;&lt; " y=" &lt;&lt; y &lt;&lt; "\n";   // x=2 y=1
+    return 0;
+}</code></pre>
+      </figure>
+
+      <div class="output">x=2 y=1</div>
+
+      <p>此时 <code>a</code> 不是新抽屉，而是「<code>x</code> 的另一个名字」。函数里操作 <code>a</code>，就是直接操作 <code>x</code>。</p>
+
+      <div class="tip">
+        <div class="hd">调用方看不出参数会被改</div>
+        <p><code>swap_by_ref(x, y)</code> 从调用处完全看不出 x、y 会被修改——这是引用传递的一个缺点（可读性）。C++ 社区的对策是：<strong>凡是「会被修改」的参数用指针或明确的命名</strong>，或者约定「输入用 const 引用，输出用返回值」。现代 C++ 更倾向「输入用 const 引用，输出通过返回值」，减少输出参数。</p>
+      </div>
+
+      <h3>引用 vs 指针：一眼看清区别</h3>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>特性</th><th>引用 <code>int&amp;</code></th><th>指针 <code>int*</code></th></tr></thead>
+          <tbody>
+            <tr><td>是否可以为空</td><td>不可以，必须绑定对象</td><td>可以，<code>nullptr</code></td></tr>
+            <tr><td>是否可改绑</td><td>不可以</td><td>可以随便改指向</td></tr>
+            <tr><td>是否要解引用</td><td>不用，用起来像普通变量</td><td>要用 <code>*p</code></td></tr>
+            <tr><td>是否要初始化</td><td>必须</td><td>可以不初始化（但很危险）</td></tr>
+            <tr><td>能不能做算术</td><td>不能</td><td>能，<code>p + 1</code> 指向下一个元素</td></tr>
+            <tr><td>语义</td><td>「就是它本身」</td><td>「它在哪里」</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>选择原则：<strong>能用引用就用引用</strong>（更安全、语法更干净），只在需要「可能为空」或「需要改指向/做算术」时用指针。第 3 章会详细讲指针。</p>
+    </section>
+
+    <section id="s5">
+      <h2><span class="sec-num">2.5</span>const 引用：写代码的默认选择</h2>
+
+      <p>前面说值传递有拷贝成本、引用传递怕被改。把两者结合起来就是 <code>const T&amp;</code>：<strong>不拷贝，也不能改</strong>。</p>
+
+      <figure class="code">
+        <figcaption><span class="code-file">const_ref.cpp</span><span class="tag">可编译</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;iostream&gt;
+#include &lt;string&gt;
+#include &lt;vector&gt;
+
+// 参数是一个大对象，用 const 引用：零拷贝 + 只读
+long long sum_all(const std::vector&lt;int&gt;&amp; data) {
+    long long s = 0;
+    for (const auto&amp; x : data) {
+        s += x;
+    }
+    return s;
+}
+
+// 想修改传进来的对象：用非 const 引用
+void append_zero(std::vector&lt;int&gt;&amp; data) {
+    data.push_back(0);
+}
+
+// 函数内部不希望改，也不希望外面被改：const 引用
+void show(const std::string&amp; s) {
+    std::cout &lt;&lt; "[" &lt;&lt; s &lt;&lt; "]\n";
+}
+
+int main() {
+    std::vector&lt;int&gt; v{1, 2, 3};
+    std::cout &lt;&lt; sum_all(v) &lt;&lt; "\n";      // 6
+    append_zero(v);
+    std::cout &lt;&lt; sum_all(v) &lt;&lt; "\n";      // 6
+    show("hello");
+    return 0;
+}</code></pre>
+      </figure>
+
+      <div class="output">6
+6
+[hello]</div>
+
+      <div class="note">
+        <div class="hd">const 引用的一个隐藏福利：可以接临时值</div>
+        <p>非 const 引用<strong>不能</strong>绑定临时值（字面量、表达式结果），但 <code>const</code> 引用可以，编译器会自动延长临时值的生命周期到引用失效为止。</p>
+        <figure class="code">
+          <figcaption><span class="code-file">temp_bind.cpp</span><button class="copy" type="button">复制</button></figcaption>
+          <pre><code>void f(int&amp; x) {}
+void g(const int&amp; x) {}
+
+f(42);        // 编译错误：不能让非 const 引用绑定临时值
+g(42);        // OK，编译器帮你造一个临时对象并延长寿命
+g(1 + 2);     // OK
+g(std::string("hi") + "!");   // OK</code></pre>
+        </figure>
+        <p>这就是为什么 <code>void print(const std::string&amp; s)</code> 可以直接传 <code>"hello"</code>（会自动构造临时 string），而 <code>void print(std::string&amp; s)</code> 不行。</p>
+      </div>
+
+      <h3>传参决策表</h3>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>参数类型</th><th>推荐写法</th><th>理由</th></tr></thead>
+          <tbody>
+            <tr><td>基本类型（<code>int</code>/<code>double</code>/<code>char</code>/指针/枚举）</td><td><code>int x</code></td><td>拷贝 4～8 字节几乎没成本，引用反而多一次间接访问</td></tr>
+            <tr><td>大对象只读（<code>string</code>/<code>vector</code>/自定义类）</td><td><code>const T&amp; x</code></td><td><strong>默认选择</strong>，零拷贝</td></tr>
+            <tr><td>需要修改的对象</td><td><code>T&amp; x</code></td><td>直接改原对象，避免返回值</td></tr>
+            <tr><td>可能为空的对象</td><td><code>T* x</code> 或 <code>std::optional</code></td><td>引用不能为空</td></tr>
+            <tr><td>需要转移所有权的对象</td><td><code>T x</code> 配合 <code>std::move</code></td><td>第 6 章讲</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>这套规则背下来，你写函数签名时就不会犹豫了。</p>
+    </section>
+
+    <section id="s6">
+      <h2><span class="sec-num">2.6</span>默认参数</h2>
+
+      <p>默认参数让调用方可以省略某些参数，省掉一堆重载。</p>
+
+      <figure class="code">
+        <figcaption><span class="code-file">default_arg.cpp</span><span class="tag">可编译</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;iostream&gt;
+#include &lt;string&gt;
+
+// 有默认值的参数必须放在参数列表右侧
+void serve(const std::string&amp; model = "qwen2.5-1.5b",
+           int max_len = 2048,
+           double temperature = 0.7) {
+    std::cout &lt;&lt; "model=" &lt;&lt; model
+              &lt;&lt; " max_len=" &lt;&lt; max_len
+              &lt;&lt; " temp=" &lt;&lt; temperature &lt;&lt; "\n";
+}
+
+int main() {
+    serve();                                 // 全用默认值
+    serve("llama3-8b");                      // 只覆盖第一个
+    serve("llama3-8b", 4096);                // 覆盖前两个
+    serve("llama3-8b", 4096, 0.2);           // 全覆盖
+    return 0;
+}</code></pre>
+      </figure>
+
+      <div class="output">model=qwen2.5-1.5b max_len=2048 temp=0.7
+model=llama3-8b max_len=2048 temp=0.7
+model=llama3-8b max_len=4096 temp=0.7
+model=llama3-8b max_len=4096 temp=0.2</div>
+
+      <div class="warn">
+        <div class="hd">两个限制</div>
+        <p><strong>① 默认参数必须从右往左连续。</strong><code>void f(int a = 1, int b)</code> 是编译错误，因为你没法跳过 a 只给 b 传值。</p>
+        <p><strong>② 默认值只能在声明或定义里写一次。</strong>如果声明里写了 <code>void f(int x = 1);</code>，定义里就不能再写，否则报 <code>default argument given for parameter 1</code>。工程惯例是把默认值写在<strong>头文件的声明</strong>里。</p>
+      </div>
+
+      <p>默认参数的坑在于：调用方看不到默认值是什么，读代码时得跳回函数声明才知道。所以<strong>默认值要选「最安全、最常见」的那个</strong>，别乱给。</p>
+    </section>
+
+    <section id="s7">
+      <h2><span class="sec-num">2.7</span>函数重载</h2>
+
+      <p>同名函数，参数列表不同。编译器会根据实参类型自动选一个，这叫<strong>重载解析</strong>。</p>
+
+      <figure class="code">
+        <figcaption><span class="code-file">overload.cpp</span><span class="tag">可编译</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;iostream&gt;
+#include &lt;string&gt;
+
+void show(int x)         { std::cout &lt;&lt; "int: "    &lt;&lt; x &lt;&lt; "\n"; }
+void show(double x)      { std::cout &lt;&lt; "double: " &lt;&lt; x &lt;&lt; "\n"; }
+void show(const std::string&amp; s) { std::cout &lt;&lt; "string: " &lt;&lt; s &lt;&lt; "\n"; }
+void show(int a, int b)  { std::cout &lt;&lt; "two int: " &lt;&lt; a &lt;&lt; "," &lt;&lt; b &lt;&lt; "\n"; }
+
+int main() {
+    show(42);            // int 版本
+    show(3.14);          // double 版本
+    show("hello");       // string 版本（const char* 转 string）
+    show(1, 2);          // 两个参数版本
+    return 0;
+}</code></pre>
+      </figure>
+
+      <div class="output">int: 42
+double: 3.14
+string: hello
+two int: 1,2</div>
+
+      <h3>重载的判定标准</h3>
+
+      <p>只有<strong>参数列表</strong>不同才算重载。<strong>返回类型不同不算</strong>——因为调用处可能根本不接收返回值，编译器无法区分。</p>
+
+      <figure class="code">
+        <figcaption><span class="code-file">not_overload.cpp</span><span class="tag">编译错误</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>int  get();
+double get();        // 错误：仅返回类型不同，不算重载
+
+int  get(int x);     // OK
+int  get(double x);  // OK
+int&amp; get(int x);     // 错误：与第 3 行只有返回类型不同
+
+void f(int x);
+void f(const int x); // 错误：顶层 const 被忽略，视为同一个签名</code></pre>
+      </figure>
+
+      <h3>歧义调用</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">ambiguous.cpp</span><span class="tag">编译错误</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>void f(long x);
+void f(double x);
+
+f(1);        // 错误：int 转 long 和 int 转 double 一样"好"，编译器无法决策
+             // 报错：call of overloaded 'f(int)' is ambiguous</code></pre>
+      </figure>
+
+      <p>解决办法：显式转换 <code>f(static_cast&lt;long&gt;(1))</code>，或者干脆加一个 <code>void f(int x)</code> 的重载。<strong>这也是为什么不要随便写一堆重载</strong>——重载太多，歧义就来了。</p>
+
+      <div class="tip">
+        <div class="hd">新手读报错：ambiguous 就是「我不知道选哪个」</div>
+        <p>看到 <code>call of overloaded ... is ambiguous</code>，说明你的实参类型能同时匹配多个重载，编译器不替你猜。加上 <code>static_cast</code> 明确意图即可。</p>
+      </div>
+    </section>
+
+    <section id="s8">
+      <h2><span class="sec-num">2.8</span>命名空间</h2>
+
+      <p>命名空间解决「名字冲突」：两个团队都写了 <code>log()</code> 函数，凑到一起编译就冲突。加一层命名空间隔离即可。</p>
+
+      <figure class="code">
+        <figcaption><span class="code-file">ns_demo.cpp</span><span class="tag">可编译</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;iostream&gt;
+
+namespace infra {
+    void log() { std::cout &lt;&lt; "[infra] log\n"; }
+    int version = 1;
+}
+
+namespace trainer {
+    void log() { std::cout &lt;&lt; "[trainer] log\n"; }
+    int version = 2;
+}
+
+int main() {
+    infra::log();            // 用 :: 限定
+    trainer::log();
+
+    std::cout &lt;&lt; infra::version &lt;&lt; " " &lt;&lt; trainer::version &lt;&lt; "\n";
+    return 0;
+}</code></pre>
+      </figure>
+
+      <div class="output">[infra] log
+[trainer] log
+1 2</div>
+
+      <h3>三种使用方式</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">ns_usage.cpp</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>// 方式一：全限定，最安全但啰嗦
+infra::log();
+
+// 方式二：using 声明，只引入一个名字（推荐）
+using infra::log;
+log();
+
+// 方式三：using 指令，引入整个命名空间（别在头文件里用！）
+using namespace infra;
+log();</code></pre>
+      </figure>
+
+      <h3>匿名命名空间：等价于 static</h3>
+
+      <p>有些函数只想让当前 .cpp 文件用，不想暴露给外部。历史上用 <code>static</code>，现代写法是匿名命名空间：</p>
+
+      <figure class="code">
+        <figcaption><span class="code-file">anon_ns.cpp</span><span class="tag">可编译</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;iostream&gt;
+
+namespace {
+    // 只在本文件可见，链接期外部找不到符号
+    int helper(int x) { return x * 2; }
+    constexpr int kMagic = 7;
+}
+
+int main() {
+    std::cout &lt;&lt; helper(kMagic) &lt;&lt; "\n";   // 14
+    return 0;
+}</code></pre>
+      </figure>
+
+      <p>这个技巧在真实工程里用得很多——把「内部实现细节」藏起来，只暴露必要的接口，减少符号冲突。</p>
+
+      <div class="warn">
+        <div class="hd">永远不要在头文件里写 using namespace std;</div>
+        <p>头文件会被复制粘贴到所有 include 它的 .cpp 里。你在头文件里写了 <code>using namespace std;</code>，所有下游代码的作用域都被污染了，可能某天有人自己定义 <code>count</code> 变量就莫名其妙报错，而且完全看不出原因是某个头文件。</p>
+      </div>
+    </section>
+
+    <section id="s9">
+      <h2><span class="sec-num">2.9</span>递归</h2>
+
+      <p>函数调用自己。递归的核心不是「怎么调自己」，而是「<strong>什么时候停</strong>」——一定要有终止条件，否则栈会被撑爆。</p>
+
+      <figure class="code">
+        <figcaption><span class="code-file">recursion.cpp</span><span class="tag">可编译</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;iostream&gt;
+
+// 阶乘：最经典的递归
+long long factorial(int n) {
+    if (n &lt;= 1) return 1;          // 终止条件，少了这行就死循环
+    return n * factorial(n - 1);   // 递归：把问题拆小一号
+}
+
+// 斐波那契：这个写法是指数级复杂度，纯教学用
+int fib_slow(int n) {
+    if (n &lt;= 1) return n;
+    return fib_slow(n - 1) + fib_slow(n - 2);
+}
+
+// 斐波那契：迭代写法，O(n)，工程用这个
+long long fib_fast(int n) {
+    if (n &lt;= 1) return n;
+    long long a = 0, b = 1;
+    for (int i = 2; i &lt;= n; ++i) {
+        long long c = a + b;
+        a = b;
+        b = c;
+    }
+    return b;
+}
+
+int main() {
+    std::cout &lt;&lt; "5! = " &lt;&lt; factorial(5) &lt;&lt; "\n";      // 120
+    std::cout &lt;&lt; "fib(10) = " &lt;&lt; fib_slow(10) &lt;&lt; "\n"; // 55
+    std::cout &lt;&lt; "fib(50) = " &lt;&lt; fib_fast(50) &lt;&lt; "\n"; // 12586269025
+    return 0;
+}</code></pre>
+      </figure>
+
+      <div class="output">5! = 120
+fib(10) = 55
+fib(50) = 12586269025</div>
+
+      <h3>递归的两个必要条件</h3>
+
+      <ol>
+        <li><strong>终止条件</strong>（base case）：能让递归停下来。</li>
+        <li><strong>问题规模递减</strong>：每次递归都向终止条件靠近。</li>
+      </ol>
+
+      <p>缺任何一个就是无限递归，最终触发 <strong>栈溢出</strong>（stack overflow）。因为每次函数调用都会在栈上压一个栈帧，栈的大小是有限的（Windows 默认 1MB 左右），几千层就爆了。</p>
+
+      <div class="danger">
+        <div class="hd">栈溢出的典型报错</div>
+        <p>Windows 上会看到 <code>Segmentation fault</code> 或者程序直接无声退出。Linux 上是 <code>Segmentation fault (core dumped)</code>。看到这种「没有任何提示就崩了」的情况，先怀疑无限递归或超大局部数组。</p>
+      </div>
+
+      <h3>递归 vs 迭代怎么选</h3>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th></th><th>递归</th><th>迭代</th></tr></thead>
+          <tbody>
+            <tr><td>代码可读性</td><td>树、图、分治问题时非常直观</td><td>线性问题更直观</td></tr>
+            <tr><td>性能</td><td>每次调用有栈帧开销</td><td>更快</td></tr>
+            <tr><td>内存</td><td>递归深度受栈大小限制</td><td>只占常量空间</td></tr>
+            <tr><td>典型场景</td><td>二叉树遍历、快速排序、语法解析</td><td>简单累加、线性扫描</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>实用原则：<strong>能用迭代就用迭代，树形结构用递归</strong>。写 AI Infra 代码时几乎全是迭代（性能敏感），写编译器/AST 处理时递归是常态。</p>
+    </section>
+
+    <section id="s10">
+      <h2><span class="sec-num">2.10</span>函数指针与 std::function</h2>
+
+      <p>有时候需要「把函数当成参数传进去」，比如排序时指定比较规则。这里有三种写法，从老到新。</p>
+
+      <h3>写法一：函数指针（C 风格）</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">func_ptr.cpp</span><span class="tag">可编译</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;iostream&gt;
+
+int add(int a, int b) { return a + b; }
+int mul(int a, int b) { return a * b; }
+
+// 参数类型：返回 int、接收两个 int 的函数指针
+int apply(int (*op)(int, int), int x, int y) {
+    return op(x, y);
+}
+
+int main() {
+    std::cout &lt;&lt; apply(add, 3, 4) &lt;&lt; "\n";   // 7
+    std::cout &lt;&lt; apply(mul, 3, 4) &lt;&lt; "\n";   // 12
+
+    // 函数指针变量
+    int (*fp)(int, int) = add;
+    std::cout &lt;&lt; fp(10, 20) &lt;&lt; "\n";         // 30
+    return 0;
+}</code></pre>
+      </figure>
+
+      <div class="output">7
+12
+30</div>
+
+      <p><code>int (*op)(int, int)</code> 这个语法很难读（因为 <code>*</code> 必须和 <code>op</code> 括在一起）。现代 C++ 用 <code>using</code> 起别名：</p>
+
+      <figure class="code">
+        <figcaption><span class="code-file">func_ptr_alias.cpp</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>using BinaryOp = int (*)(int, int);     // 好读多了
+
+int apply(BinaryOp op, int x, int y) {
+    return op(x, y);
+}</code></pre>
+      </figure>
+
+      <h3>写法二：lambda（最常用）</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">lambda_basic.cpp</span><span class="tag">可编译</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;iostream&gt;
+
+int main() {
+    //          捕获列表  参数        函数体
+    auto add = [](int a, int b) { return a + b; };
+    std::cout &lt;&lt; add(3, 4) &lt;&lt; "\n";        // 7
+
+    int base = 100;
+    auto add_base = [base](int x) { return x + base; };   // 捕获外部变量
+    std::cout &lt;&lt; add_base(5) &lt;&lt; "\n";     // 105
+
+    auto add_base_ref = [&amp;base](int x) { base += x; };    // 引用捕获，能改外部变量
+    add_base_ref(1);
+    std::cout &lt;&lt; base &lt;&lt; "\n";            // 101
+    return 0;
+}</code></pre>
+      </figure>
+
+      <div class="output">7
+105
+101</div>
+
+      <h3>写法三：std::function（能存任意可调用对象）</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">std_function.cpp</span><span class="tag">可编译</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;iostream&gt;
+#include &lt;functional&gt;
+#include &lt;vector&gt;
+
+int triple(int x) { return 3 * x; }
+
+int main() {
+    // std::function 能装：普通函数、lambda、函数对象、成员函数绑定
+    std::vector&lt;std::function&lt;int(int)&gt;&gt; ops;
+    ops.push_back(triple);                       // 普通函数
+    ops.push_back([](int x) { return x + 1; });  // lambda
+    ops.push_back([](int x) { return x * x; });  // lambda
+
+    int v = 5;
+    for (const auto&amp; op : ops) {
+        v = op(v);                               // 5 → 15 → 16 → 256
+    }
+    std::cout &lt;&lt; v &lt;&lt; "\n";
+    return 0;
+}</code></pre>
+      </figure>
+
+      <div class="output">256</div>
+
+      <div class="note">
+        <div class="hd">性能提示：std::function 有额外开销</div>
+        <p><code>std::function</code> 内部用了类型擦除，调用时会多一层间接跳转，比直接调用慢（可能慢几倍）。<strong>热点路径上不要用 <code>std::function</code></strong>，用模板参数或者函数指针。这是 AI Infra 里常见的性能优化点（第 7 章会实测）。</p>
+      </div>
+
+      <p>这三种写法在第 5 章用 STL 算法时会大量出现。现在混个眼熟，知道「函数也能当值传」就够了。</p>
+    </section>
+
+    <section id="ex">
+      <h2><span class="sec-num">2.11</span>练习（9 题）</h2>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv">入门</span>第 1 题：三个版本的 max</div>
+        <div class="ex-body">
+          <p>分别用「值传递」「引用传递」「const 引用」写三个求最大值的函数，然后回答：对于 <code>int</code> 参数，哪个版本最好？为什么？</p>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <figure class="code">
+              <figcaption><span class="code-file">ex01.cpp</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>#include &lt;iostream&gt;
+
+int max_by_value(int a, int b)          { return a &gt; b ? a : b; }
+int max_by_ref(int&amp; a, int&amp; b)          { return a &gt; b ? a : b; }
+int max_by_const_ref(const int&amp; a, const int&amp; b) { return a &gt; b ? a : b; }
+
+int main() {
+    int x = 3, y = 7;
+    std::cout &lt;&lt; max_by_value(x, y) &lt;&lt; "\n";
+    std::cout &lt;&lt; max_by_ref(x, y) &lt;&lt; "\n";
+    std::cout &lt;&lt; max_by_const_ref(x, y) &lt;&lt; "\n";
+    std::cout &lt;&lt; max_by_const_ref(10, 20) &lt;&lt; "\n";   // 只有 const 引用能接字面量
+    return 0;
+}</code></pre>
+            </figure>
+            <p><strong>答案</strong>：<code>int</code> 只有 4 字节，值传递最快（寄存器直接传，引用本质是指针间接访问）。大对象才用 <code>const&amp;</code>。<code>max_by_const_ref(10, 20)</code> 只有 const 引用版本能编译通过。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv">入门</span>第 2 题：三个输出参数</div>
+        <div class="ex-body">
+          <p>写一个函数 <code>analyze</code>，接收一个整数数组（用 <code>const std::vector&lt;int&gt;&amp;</code>），通过三个输出参数返回最小值、最大值、平均值。</p>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <figure class="code">
+              <figcaption><span class="code-file">ex02.cpp</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>#include &lt;iostream&gt;
+#include &lt;vector&gt;
+#include &lt;climits&gt;
+
+void analyze(const std::vector&lt;int&gt;&amp; data, int&amp; out_min, int&amp; out_max, double&amp; out_avg) {
+    if (data.empty()) {
+        out_min = 0;
+        out_max = 0;
+        out_avg = 0.0;
+        return;
+    }
+    out_min = INT_MAX;
+    out_max = INT_MIN;
+    long long sum = 0;
+    for (int x : data) {          // int 小对象，值传递即可
+        if (x &lt; out_min) out_min = x;
+        if (x &gt; out_max) out_max = x;
+        sum += x;
+    }
+    out_avg = static_cast&lt;double&gt;(sum) / static_cast&lt;double&gt;(data.size());
+}
+
+int main() {
+    std::vector&lt;int&gt; v{3, 1, 4, 1, 5, 9, 2, 6};
+    int mn = 0, mx = 0;
+    double avg = 0.0;
+    analyze(v, mn, mx, avg);
+
+    std::cout &lt;&lt; "min=" &lt;&lt; mn &lt;&lt; " max=" &lt;&lt; mx &lt;&lt; " avg=" &lt;&lt; avg &lt;&lt; "\n";
+    return 0;
+}</code></pre>
+            </figure>
+            <p><strong>考点</strong>：输入参数 <code>const&amp;</code>，输出参数 <code>T&amp;</code>。注意 <code>data.size()</code> 是 <code>size_t</code>（无符号），要转 <code>double</code> 再除。</p>
+            <p>顺带一提：现代 C++ 更推荐用 <code>struct Stats { int min; int max; double avg; };</code> 作为返回值，比三个输出参数更清晰。这里为了练引用才这么写。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv">入门</span>第 3 题：重载的力量</div>
+        <div class="ex-body">
+          <p>写一组重载函数 <code>area</code>：<code>area(double r)</code> 算圆面积，<code>area(double w, double h)</code> 算矩形面积，<code>area(double a, double b, double c)</code> 算三角形面积（海伦公式）。</p>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <figure class="code">
+              <figcaption><span class="code-file">ex03.cpp</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>#include &lt;iostream&gt;
+#include &lt;cmath&gt;
+#include &lt;iomanip&gt;
+
+constexpr double kPi = 3.14159265358979323846;
+
+double area(double r) {
+    return kPi * r * r;
+}
+
+double area(double w, double h) {
+    return w * h;
+}
+
+double area(double a, double b, double c) {
+    if (a + b &lt;= c || a + c &lt;= b || b + c &lt;= a) {
+        return -1.0;                 // 不能构成三角形
+    }
+    double p = (a + b + c) / 2.0;
+    return std::sqrt(p * (p - a) * (p - b) * (p - c));
+}
+
+int main() {
+    std::cout &lt;&lt; std::fixed &lt;&lt; std::setprecision(3);
+    std::cout &lt;&lt; "circle r=2   : " &lt;&lt; area(2.0) &lt;&lt; "\n";
+    std::cout &lt;&lt; "rect 3x4     : " &lt;&lt; area(3.0, 4.0) &lt;&lt; "\n";
+    std::cout &lt;&lt; "triangle 3/4/5: " &lt;&lt; area(3.0, 4.0, 5.0) &lt;&lt; "\n";
+    return 0;
+}</code></pre>
+            </figure>
+            <p><strong>考点</strong>：重载靠参数个数区分；三角形面积前要先验证三边关系（否则海伦公式会算出 NaN）；<code>std::sqrt</code> 需要 <code>&lt;cmath&gt;</code>。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv mid">中等</span>第 4 题：递归求数组和与最大公约数</div>
+        <div class="ex-body">
+          <p>① 用递归求数组前 n 个元素的和（不能用循环）。<br>② 用递归实现欧几里得算法求最大公约数。</p>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <figure class="code">
+              <figcaption><span class="code-file">ex04.cpp</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>#include &lt;iostream&gt;
+#include &lt;vector&gt;
+
+// ① 递归求和：sum(v, n) = v[n-1] + sum(v, n-1)
+long long sum_recursive(const std::vector&lt;int&gt;&amp; v, int n) {
+    if (n &lt;= 0) return 0;                 // 终止条件
+    return v[n - 1] + sum_recursive(v, n - 1);
+}
+
+// ② 欧几里得：gcd(a, b) = gcd(b, a % b)，直到 b 为 0
+int gcd(int a, int b) {
+    if (b == 0) return a;
+    return gcd(b, a % b);
+}
+
+int main() {
+    std::vector&lt;int&gt; v{1, 2, 3, 4, 5};
+    std::cout &lt;&lt; sum_recursive(v, static_cast&lt;int&gt;(v.size())) &lt;&lt; "\n";   // 15
+    std::cout &lt;&lt; gcd(48, 18) &lt;&lt; "\n";                                  // 6
+    std::cout &lt;&lt; gcd(1071, 462) &lt;&lt; "\n";                              // 21
+    return 0;
+}</code></pre>
+            </figure>
+            <p><strong>考点</strong>：递归三要素（终止条件、规模递减、组合子结果）。欧几里得算法的终止条件 <code>b == 0</code> 是数学结论，值得记住。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv mid">中等</span>第 5 题：把函数当参数传</div>
+        <div class="ex-body">
+          <p>写一个 <code>transform_all</code> 函数，接收一个 <code>std::vector&lt;int&gt;</code>（引用，原地修改）和一个变换函数，把每个元素替换成变换后的值。</p>
+          <p>要求能这样调用：<code>transform_all(v, [](int x){ return x * 2; });</code></p>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <figure class="code">
+              <figcaption><span class="code-file">ex05.cpp</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>#include &lt;iostream&gt;
+#include &lt;vector&gt;
+#include &lt;functional&gt;
+
+void transform_all(std::vector&lt;int&gt;&amp; v, const std::function&lt;int(int)&gt;&amp; fn) {
+    for (auto&amp; x : v) {
+        x = fn(x);
+    }
+}
+
+void print(const std::vector&lt;int&gt;&amp; v) {
+    for (const auto&amp; x : v) std::cout &lt;&lt; x &lt;&lt; " ";
+    std::cout &lt;&lt; "\n";
+}
+
+int main() {
+    std::vector&lt;int&gt; v{1, 2, 3, 4};
+
+    transform_all(v, [](int x) { return x * 2; });
+    print(v);                                     // 2 4 6 8
+
+    transform_all(v, [](int x) { return x + 1; });
+    print(v);                                     // 3 5 7 9
+    return 0;
+}</code></pre>
+            </figure>
+            <p><strong>考点</strong>：<code>std::function&lt;int(int)&gt;</code> 表示「接收 int 返回 int 的可调用对象」。更高效的写法是用模板：<code>template&lt;typename F&gt; void transform_all(std::vector&lt;int&gt;&amp; v, F fn)</code>，避免类型擦除开销（第 6 章会讲）。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv mid">中等</span>第 6 题：默认参数配置函数</div>
+        <div class="ex-body">
+          <p>写一个 <code>launch_config</code> 函数，参数为 <code>model_name</code>（默认 <code>"qwen2.5-1.5b"</code>）、<code>max_model_len</code>（默认 2048）、<code>gpu_memory_utilization</code>（默认 0.85）、<code>enforce_eager</code>（默认 true），打印出配置。</p>
+          <p>然后思考：为什么 <code>enforce_eager</code> 默认给 <code>true</code>？</p>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <figure class="code">
+              <figcaption><span class="code-file">ex06.cpp</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>#include &lt;iostream&gt;
+#include &lt;string&gt;
+
+void launch_config(const std::string&amp; model_name = "qwen2.5-1.5b",
+                   int max_model_len = 2048,
+                   double gpu_memory_utilization = 0.85,
+                   bool enforce_eager = true) {
+    std::cout &lt;&lt; "model         = " &lt;&lt; model_name &lt;&lt; "\n"
+              &lt;&lt; "max_model_len = " &lt;&lt; max_model_len &lt;&lt; "\n"
+              &lt;&lt; "gpu_mem_util  = " &lt;&lt; gpu_memory_utilization &lt;&lt; "\n"
+              &lt;&lt; "enforce_eager = " &lt;&lt; (enforce_eager ? "true" : "false") &lt;&lt; "\n";
+}
+
+int main() {
+    launch_config();
+    std::cout &lt;&lt; "---\n";
+    launch_config("llama3-8b", 4096, 0.9, false);
+    return 0;
+}</code></pre>
+            </figure>
+            <p><strong>答案</strong>：6GB 显存太小，CUDA Graph 会额外占用显存且编译时间更长，先用 <code>enforce_eager=true</code> 保证能跑起来。这正对应你本地环境的固定启动参数（默认值应当选「最不容易崩」的那个）。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv hard">较难</span>第 7 题：找出所有传参错误</div>
+        <div class="ex-body">
+          <p>下面这段代码有若干错误或不合理之处（涉及传参、默认参数、重载），全部找出来并修复。</p>
+          <figure class="code">
+            <figcaption><span class="code-file">buggy.cpp</span><button class="copy" type="button">复制</button></figcaption>
+            <pre><code>#include &lt;iostream&gt;
+#include &lt;string&gt;
+#include &lt;vector&gt;
+
+void add_item(std::vector&lt;int&gt; v, int x = 0) {
+    v.push_back(x);
+}
+
+std::string first(std::vector&lt;std::string&gt; words) {
+    return words[0];
+}
+
+int compute(int a = 1, int b) {
+    return a + b;
+}
+
+void log(int level, const std::string&amp; msg) { std::cout &lt;&lt; level &lt;&lt; msg &lt;&lt; "\n"; }
+void log(const std::string&amp; msg, int level = 0) { std::cout &lt;&lt; level &lt;&lt; msg &lt;&lt; "\n"; }
+
+int main() {
+    std::vector&lt;int&gt; data;
+    add_item(data, 5);
+    std::cout &lt;&lt; data.size() &lt;&lt; "\n";      // 期望 1，实际 0
+
+    std::cout &lt;&lt; first({"a", "b"}) &lt;&lt; "\n";
+    log(1, "boot");
+    log("ready");                            // 期望能编过
+    return 0;
+}</code></pre>
+          </figure>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <p><strong>问题清单</strong>：</p>
+            <ol>
+              <li><code>add_item(std::vector&lt;int&gt; v, ...)</code> 是<strong>值传递</strong>，修改的是副本，外面看不到。应改为 <code>std::vector&lt;int&gt;&amp; v</code>。</li>
+              <li><code>first(std::vector&lt;std::string&gt; words)</code> 值传递，复制整个 vector；应改为 <code>const std::vector&lt;std::string&gt;&amp;</code>。另外没检查空容器，<code>words[0]</code> 对空容器是未定义行为。</li>
+              <li><code>compute(int a = 1, int b)</code> —— <strong>默认参数必须在最右侧</strong>，编译错误。</li>
+              <li>两个 <code>log</code> 重载调用 <code>log("ready")</code> 时<strong>有歧义</strong>：第一个版本 <code>const char*</code> → <code>std::string</code> 隐式转换；第二个版本 <code>const char*</code> → <code>std::string</code> 也隐式转换，且 level 有默认值。编译器无法抉择，报 ambiguous。</li>
+            </ol>
+            <p>修复后：</p>
+            <figure class="code">
+              <figcaption><span class="code-file">fixed.cpp</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>#include &lt;iostream&gt;
+#include &lt;string&gt;
+#include &lt;vector&gt;
+
+void add_item(std::vector&lt;int&gt;&amp; v, int x = 0) {
+    v.push_back(x);
+}
+
+const std::string&amp; first_word(const std::vector&lt;std::string&gt;&amp; words) {
+    static const std::string kEmpty;
+    if (words.empty()) return kEmpty;
+    return words.front();
+}
+
+int compute(int b, int a = 1) {          // 把有默认值的放右边
+    return a + b;
+}
+
+void log(const std::string&amp; msg, int level = 0) {
+    std::cout &lt;&lt; level &lt;&lt; " " &lt;&lt; msg &lt;&lt; "\n";
+}
+
+int main() {
+    std::vector&lt;int&gt; data;
+    add_item(data, 5);
+    std::cout &lt;&lt; data.size() &lt;&lt; "\n";              // 1
+    std::cout &lt;&lt; first_word({"a", "b"}) &lt;&lt; "\n";   // a
+    log("boot", 1);
+    log("ready");
+    return 0;
+}</code></pre>
+            </figure>
+            <p><strong>最大的收获</strong>：默认参数 + 重载混在一起极易产生歧义。<strong>一个函数名最好只保留一个带默认参数的版本</strong>，别同时写多个重载还带默认值。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv hard">较难</span>第 8 题：斐波那契三种写法对比</div>
+        <div class="ex-body">
+          <p>实现 <code>fib(n)</code> 的三种版本：朴素递归、带记忆化的递归、迭代，并统计每种版本里函数被调用的次数。提示：用 <code>long long&amp; call_count</code> 引用参数传递计数器。</p>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <figure class="code">
+              <figcaption><span class="code-file">ex08.cpp</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>#include &lt;iostream&gt;
+#include &lt;vector&gt;
+
+// ① 朴素递归：O(2^n)
+long long fib_naive(int n, long long&amp; calls) {
+    ++calls;
+    if (n &lt;= 1) return n;
+    return fib_naive(n - 1, calls) + fib_naive(n - 2, calls);
+}
+
+// ② 记忆化：O(n)，用 memo[n] = -1 表示"没算过"
+long long fib_memo(int n, std::vector&lt;long long&gt;&amp; memo, long long&amp; calls) {
+    ++calls;
+    if (n &lt;= 1) return n;
+    if (memo[n] != -1) return memo[n];
+    memo[n] = fib_memo(n - 1, memo, calls) + fib_memo(n - 2, memo, calls);
+    return memo[n];
+}
+
+// ③ 迭代：O(n)，O(1) 空间
+long long fib_iter(int n, long long&amp; calls) {
+    if (n &lt;= 1) return n;
+    long long a = 0, b = 1;
+    for (int i = 2; i &lt;= n; ++i) {
+        ++calls;
+        long long c = a + b;
+        a = b;
+        b = c;
+    }
+    return b;
+}
+
+int main() {
+    const int N = 30;
+
+    long long c1 = 0;
+    std::cout &lt;&lt; "naive(" &lt;&lt; N &lt;&lt; ") = " &lt;&lt; fib_naive(N, c1) &lt;&lt; "  calls=" &lt;&lt; c1 &lt;&lt; "\n";
+
+    long long c2 = 0;
+    std::vector&lt;long long&gt; memo(N + 1, -1);
+    std::cout &lt;&lt; "memo(" &lt;&lt; N &lt;&lt; ")  = " &lt;&lt; fib_memo(N, memo, c2) &lt;&lt; "  calls=" &lt;&lt; c2 &lt;&lt; "\n";
+
+    long long c3 = 0;
+    std::cout &lt;&lt; "iter(" &lt;&lt; N &lt;&lt; ")  = " &lt;&lt; fib_iter(N, c3) &lt;&lt; "  calls=" &lt;&lt; c3 &lt;&lt; "\n";
+    return 0;
+}</code></pre>
+            </figure>
+            <div class="output">naive(30) = 832040  calls=2692537
+memo(30)  = 832040  calls=59
+iter(30)  = 832040  calls=29</div>
+            <p><strong>考点</strong>：同一问题，调用次数从 269 万降到 59 再到 29。<code>long long&amp; calls</code> 体现引用作为「输出参数」的用法。这题也是理解「算法复杂度」最直观的例子——代码只差几行，实际执行量差三个数量级。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv hard">较难</span>第 9 题：迷你命令行参数解析</div>
+        <div class="ex-body">
+          <p>写一个函数 <code>parse_args(int argc, char* argv[])</code>，把命令行参数解析成配置结构体（第 4 章才讲 struct，这里先用三个输出参数代替）：<code>std::string model</code>、<code>int max_len</code>、<code>bool verbose</code>。</p>
+          <p>规则：<code>--model X</code> 设置模型名，<code>--max-len N</code> 设置长度，<code>-v</code> 打开 verbose。遇到不认识的参数打印 <code>unknown: xxx</code> 并跳过。</p>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <figure class="code">
+              <figcaption><span class="code-file">ex09.cpp</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>#include &lt;iostream&gt;
+#include &lt;string&gt;
+
+void parse_args(int argc, char* argv[],
+                std::string&amp; model, int&amp; max_len, bool&amp; verbose) {
+    for (int i = 1; i &lt; argc; ++i) {          // 从 1 开始，跳过程序名
+        std::string arg = argv[i];
+
+        if (arg == "--model" &amp;&amp; i + 1 &lt; argc) {
+            model = argv[++i];                 // 先自增再取值，吃掉下一个参数
+        } else if (arg == "--max-len" &amp;&amp; i + 1 &lt; argc) {
+            max_len = std::stoi(argv[++i]);
+        } else if (arg == "-v") {
+            verbose = true;
+        } else {
+            std::cout &lt;&lt; "unknown: " &lt;&lt; arg &lt;&lt; "\n";
+        }
+    }
+}
+
+int main(int argc, char* argv[]) {
+    std::string model = "qwen2.5-1.5b";
+    int max_len = 2048;
+    bool verbose = false;
+
+    parse_args(argc, argv, model, max_len, verbose);
+
+    std::cout &lt;&lt; "model=" &lt;&lt; model &lt;&lt; " max_len=" &lt;&lt; max_len
+              &lt;&lt; " verbose=" &lt;&lt; (verbose ? "true" : "false") &lt;&lt; "\n";
+    return 0;
+}</code></pre>
+            </figure>
+            <p>编译运行测试：</p>
+            <figure class="code">
+              <figcaption><span class="code-file">PowerShell</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>g++ -std=c++17 -Wall ex09.cpp -o ex09.exe
+.\ex09.exe --model llama3-8b --max-len 4096 -v --foo</code></pre>
+            </figure>
+            <div class="output">unknown: --foo
+model=llama3-8b max_len=4096 verbose=true</div>
+            <p><strong>考点</strong>：① <code>argc/argv</code> 的实际用法；② <code>i + 1 &lt; argc</code> 越界检查（否则读 <code>argv[i+1]</code> 会访问数组外）；③ <code>argv[++i]</code> 里前置自增的含义；④ <code>std::stoi</code> 做字符串转整数（它会抛异常，第 6 章会处理）。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="note">
+        <div class="hd">本章通过标准</div>
+        <p>能不看资料回答：<code>void f(int x)</code> 和 <code>void f(int&amp; x)</code> 在内存上有什么区别？什么时候必须用 <code>const T&amp;</code>？为什么 <code>void f(int a = 1, int b)</code> 编译不过？<br>
+        并独立写出第 5 题和第 9 题。</p>
+      </div>
+
+      <div class="pager">
+        <a href="./ch01-basics.html">
+          <span class="dir">← 上一章</span>
+          <span class="ttl">第 1 章 · 基础语法</span>
+        </a>
+        <a class="next" href="./ch03-memory.html">
+          <span class="dir">下一章 →</span>
+          <span class="ttl">第 3 章 · 内存与指针</span>
+        </a>
+      </div>
+    </section>
+
+  </main>
+</div>
+
+<footer class="page-foot">
+  C++ 快速入门 · 第 2 章 · 配套源码 <code>code/ch02_functions.cpp</code>
+</footer>
+
+<script src="./assets/app.js"></script>
+</body>
+</html>

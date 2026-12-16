@@ -1,0 +1,464 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>C++ 快速入门 · 从第一行代码到能读 AI Infra 工程</title>
+<link rel="stylesheet" href="./assets/style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="brand" href="./index.html"><span class="dot"></span>C++ 快速入门</a>
+    <nav class="topnav">
+      <a href="./index.html" class="on">首页</a>
+      <a href="./ch01-basics.html">1 基础</a>
+      <a href="./ch02-functions.html">2 函数</a>
+      <a href="./ch03-memory.html">3 内存</a>
+      <a href="./ch04-oop.html">4 对象</a>
+      <a href="./ch05-stl.html">5 STL</a>
+      <a href="./ch06-modern.html">6 现代</a>
+      <a href="./ch07-engineering.html">7 工程</a>
+    </nav>
+  </div>
+</header>
+
+<div class="hero">
+  <div class="kicker">C++ Crash Course · 面向 AI Infra 方向</div>
+  <h1>把 C++ <span class="grad">从零讲到能读工程代码</span>，一章一个能跑的程序</h1>
+  <p class="lede">
+    这套教程不是语法手册。每一节都遵循同一套路：<strong>先给一个能跑的程序 → 拆开看它为什么能跑 → 讲背后的规则 → 最后用练习把你按在键盘前</strong>。
+    学完 7 章，你能独立读懂 vLLM 的 C++ 侧代码、写自己的算子、用 gdb 定位段错误。
+  </p>
+  <div class="hero-meta">
+    <span class="chip">编译器 <strong>g++ 10.3 (MinGW)</strong></span>
+    <span class="chip">标准 <strong>C++17 为主</strong></span>
+    <span class="chip">章数 <strong>7 章 + 60 题练习</strong></span>
+    <span class="chip">配套 <strong>code/ 可编译源码</strong></span>
+  </div>
+</div>
+
+<div class="layout">
+
+  <aside class="toc">
+    <div class="toc-title">本页目录</div>
+    <a href="#howto">怎么用这套教程</a>
+    <a href="#env">0.1 环境搭建与验证</a>
+    <a href="#compile">0.2 一条命令背后的四步</a>
+    <a href="#cmd">0.3 你必须背下来的编译命令</a>
+    <a href="#vscode">0.4 编辑器配置</a>
+    <a href="#map">0.5 七章学习地图</a>
+    <a href="#pace">0.6 学习节奏与检查点</a>
+    <a href="#glossary">0.7 术语速查表</a>
+    <a href="#faq">0.8 新手十大坑</a>
+  </aside>
+
+  <main>
+
+    <section id="howto">
+      <h2><span class="sec-num">00</span>怎么用这套教程</h2>
+
+      <p>C++ 的特点是：<em>语法看着简单，出错信息极其恐怖</em>。新手 90% 的挫败感来自「编译报错看不懂」和「运行崩了不知道为什么」。所以这套教程做了三件事：</p>
+
+      <ul>
+        <li><strong>每个概念都配一个最小可跑程序</strong>，你复制粘贴就能编译，改一行就能看到变化。</li>
+        <li><strong>每章结尾有练习，答案默认折叠</strong>。请务必先自己写，写不出来再看答案——看懂代码和写出代码是两种能力。</li>
+        <li><strong>专门用一章讲内存和崩溃</strong>（第 3 章），这是 C++ 与 Python 最大的区别，也是面试必问。</li>
+      </ul>
+
+      <h3>三条铁律</h3>
+      <ol class="steps">
+        <li><strong>不要只看不敲。</strong>哪怕代码完全看懂了，也要亲手敲一遍。手指记忆比眼睛记忆可靠。</li>
+        <li><strong>遇到报错，先读第一行。</strong>g++ 的报错从第一行开始就是关键信息，后面的「note: candidate」是补充说明。新手常犯的错是从最后一行开始读。</li>
+        <li><strong>每次只改一件事。</strong>编译通过 → 改一行 → 再编译 → 看结果变化。不要一次改十行然后猜是哪行错了。</li>
+      </ol>
+
+      <div class="tip">
+        <div class="hd">这份教程和你已有的 AI Infra 路线的关系</div>
+        <p>C++ 是 CUDA、vLLM、TensorRT-LLM、PyTorch C++ 扩展的共同底座。第 7 章最后一节会明确告诉你：学到哪一步就可以开始写 CUDA kernel，以及 C++ 的哪些知识在 GPU 编程里会被反复用到（内存布局、指针算术、模板、RAII 管理设备内存）。</p>
+      </div>
+    </section>
+
+    <section id="env">
+      <h2><span class="sec-num">01</span>环境搭建与验证</h2>
+
+      <p>你的机器上已经装了 <strong>MinGW-w64 的 g++ 10.3</strong>（位于 <code>D:\MinGW\bin</code>），这意味着不需要装 Visual Studio 的几 GB 大礼包，直接在 PowerShell 里就能编译。</p>
+
+      <h3>第一步：确认编译器可用</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">PowerShell</span><span class="tag">验证</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>g++ --version</code></pre>
+      </figure>
+
+      <p>正常输出应该长这样（版本号可能略有差异）：</p>
+
+      <div class="output">g++.exe (Rev5, Built by MSYS2 project) 10.3.0
+Copyright (C) 2020 Free Software Foundation, Inc.</div>
+
+      <p>如果提示 <code>g++ 不是内部或外部命令</code>，说明 <code>D:\MinGW\bin</code> 没进 PATH。临时加一下：</p>
+
+      <figure class="code">
+        <figcaption><span class="code-file">PowerShell</span><span class="tag">临时修复 PATH</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code># 只对当前这个终端窗口生效
+$env:Path = "D:\MinGW\bin;" + $env:Path
+
+# 永久生效（写入用户环境变量，重开终端后才生效）
+[Environment]::SetEnvironmentVariable("Path", "D:\MinGW\bin;" + [Environment]::GetEnvironmentVariable("Path", "User"), "User")</code></pre>
+      </figure>
+
+      <h3>第二步：编译并运行第一个程序</h3>
+
+      <p>在你准备放代码的目录里建一个文件 <code>hello.cpp</code>：</p>
+
+      <figure class="code">
+        <figcaption><span class="code-file">hello.cpp</span><span class="tag">第 1 个程序</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;iostream&gt;   // 引入标准输入输出库
+
+int main() {                            // 程序入口，有且只有一个
+    std::cout &lt;&lt; "Hello, C++" &lt;&lt; std::endl;   // 打印并换行
+    return 0;                           // 返回 0 表示正常结束
+}</code></pre>
+      </figure>
+
+      <p>编译 + 运行，两条命令：</p>
+
+      <figure class="code">
+        <figcaption><span class="code-file">PowerShell</span><span class="tag">编译运行</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>g++ -std=c++17 -Wall -O2 hello.cpp -o hello.exe
+.\hello.exe</code></pre>
+      </figure>
+
+      <div class="output">Hello, C++</div>
+
+      <p>把这条命令拆开读，每个参数都值得记住：</p>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>参数</th><th>含义</th><th>不加会怎样</th></tr></thead>
+          <tbody>
+            <tr><td><code>-std=c++17</code></td><td>指定使用 C++17 标准</td><td>g++ 10 默认是 gnu++14，部分新语法不认</td></tr>
+            <tr><td><code>-Wall</code></td><td>打开大部分警告</td><td>很多潜在 bug（未初始化变量、隐式类型转换）会被静默放过</td></tr>
+            <tr><td><code>-O2</code></td><td>开启二级优化</td><td>代码能跑但慢 5～10 倍，测性能时必须加</td></tr>
+            <tr><td><code>-o hello.exe</code></td><td>指定输出文件名</td><td>默认生成 <code>a.exe</code>，你会找不到它</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="warn">
+        <div class="hd">为什么一定要加 -Wall</div>
+        <p>C++ 的很多错误<strong>不会</strong>让编译失败，只会让程序悄悄做错事。比如「忘记初始化变量」在 C++ 里完全合法，变量里可能是上一段内存的垃圾值。<code>-Wall -Wextra</code> 能把这类问题提醒出来。习惯从第一天就养起，别等踩坑。</p>
+      </div>
+
+      <h3>第三步：用配套源码目录练</h3>
+
+      <p>教程目录下有一个 <code>code/</code> 文件夹，里面是 7 个章节对应的完整可编译程序。每个文件都能独立编译：</p>
+
+      <figure class="code">
+        <figcaption><span class="code-file">PowerShell</span><span class="tag">编译配套源码</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>cd g:\beliveOnly\infra\study\cppstudy\code
+
+g++ -std=c++17 -Wall -Wextra -O2 ch01_basics.cpp -o ch01.exe
+.\ch01.exe</code></pre>
+      </figure>
+
+      <p>也可以一次性全部编一遍，确认环境和源码都没问题：</p>
+
+      <figure class="code">
+        <figcaption><span class="code-file">PowerShell</span><span class="tag">一键编译全部</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>cd g:\beliveOnly\infra\study\cppstudy\code
+.\build.ps1</code></pre>
+      </figure>
+    </section>
+
+    <section id="compile">
+      <h2><span class="sec-num">02</span>一条命令背后的四步</h2>
+
+      <p>很多人写了半年 C++ 还没搞清楚「编译」到底干了什么，结果一遇到 <code>undefined reference to ...</code> 就完全懵。这一节把 <code>g++ hello.cpp -o hello.exe</code> 拆成四步，你可以亲手一步步执行。</p>
+
+      <h3>四个阶段</h3>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>阶段</th><th>干什么</th><th>产物</th><th>单独执行的命令</th></tr></thead>
+          <tbody>
+            <tr><td>预处理</td><td>展开 <code>#include</code>、替换宏、删除注释</td><td><code>.i</code> 文本</td><td><code>g++ -E hello.cpp -o hello.i</code></td></tr>
+            <tr><td>编译</td><td>把 C++ 翻译成汇编</td><td><code>.s</code> 汇编</td><td><code>g++ -S hello.i -o hello.s</code></td></tr>
+            <tr><td>汇编</td><td>把汇编翻译成机器码</td><td><code>.o</code> 目标文件</td><td><code>g++ -c hello.s -o hello.o</code></td></tr>
+            <tr><td>链接</td><td>把多个 .o 和库拼成可执行文件</td><td><code>.exe</code></td><td><code>g++ hello.o -o hello.exe</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>动手看一眼中间产物。执行 <code>g++ -E hello.cpp -o hello.i</code> 后打开 <code>hello.i</code>，你会看到它有几万行——<code>#include &lt;iostream&gt;</code> 这一行被替换成了整个 iostream 头文件的内容，注释全被删掉，只剩下你自己的三行 <code>main</code> 在文件末尾。</p>
+
+      <div class="tip">
+        <div class="hd">这解释了两种最常见的错误长什么样</div>
+        <p><strong>编译错误</strong>（语法错、类型错、少分号）：发生在第 2 步，报错里带文件行号，比如 <code>hello.cpp:5:1: error: expected ';' before 'return'</code>。</p>
+        <p><strong>链接错误</strong>（<code>undefined reference to 'foo()'</code>、<code>multiple definition of 'foo()'</code>）：发生在第 4 步，说明语法全对，但「有个函数我说了要用，却没人给我实现」或者「同一个函数被实现了两遍」。这种错误没有行号，新手最容易卡住。</p>
+      </div>
+
+      <h3>为什么代码要分 .h 和 .cpp</h3>
+
+      <p>这是第 7 章的核心内容，这里先埋个伏笔：预处理阶段会把头文件内容<strong>复制粘贴</strong>到每个包含它的 .cpp 里。所以头文件里只能放「声明」（告诉编译器有这么个东西），不能放「定义」（真正实现的代码），否则同一个函数会在多个 .o 里各有一份，链接时冲突。</p>
+
+      <figure class="code">
+        <figcaption><span class="code-file">示意</span><span class="tag">声明 vs 定义</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>// math_utils.h  —— 声明：只告诉编译器"有这个东西"
+int add(int a, int b);       // 函数声明，没有函数体
+
+// math_utils.cpp —— 定义：真正的实现，只允许出现一次
+int add(int a, int b) {
+    return a + b;
+}</code></pre>
+      </figure>
+
+      <p><code>#include "math_utils.h"</code> 的写法用双引号（先找当前目录），<code>#include &lt;iostream&gt;</code> 用尖括号（只找系统目录）。</p>
+    </section>
+
+    <section id="cmd">
+      <h2><span class="sec-num">03</span>你必须背下来的编译命令</h2>
+
+      <p>下面这几条命令覆盖了 95% 的学习场景，建议抄在便签上。</p>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>场景</th><th>命令</th></tr></thead>
+          <tbody>
+            <tr><td>单文件正常编译</td><td><code>g++ -std=c++17 -Wall -Wextra -O2 main.cpp -o main.exe</code></td></tr>
+            <tr><td>多文件编译</td><td><code>g++ -std=c++17 -Wall main.cpp utils.cpp -o app.exe</code></td></tr>
+            <tr><td>只检查语法不链接</td><td><code>g++ -std=c++17 -fsyntax-only main.cpp</code></td></tr>
+            <tr><td>带调试信息（给 gdb 用）</td><td><code>g++ -std=c++17 -g -O0 main.cpp -o main.exe</code></td></tr>
+            <tr><td>开启内存检查（抓越界/泄漏）</td><td>MinGW 不支持 ASan，改用 <code>-fsanitize=address</code> 需要 clang 或 Linux 的 g++</td></tr>
+            <tr><td>看编译器生成了什么内容</td><td><code>g++ -E</code> / <code>-S</code> / <code>-c</code>（见上一节）</td></tr>
+            <tr><td>看所有可用的警告</td><td><code>g++ -Wall -Wextra -Wpedantic -Wshadow -Wconversion</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="note">
+        <div class="hd">关于 -g 和 -O0</div>
+        <p>调 Bug 时一定用 <code>-g -O0</code>：<code>-g</code> 保留变量名和行号信息（不然 gdb 只能看到内存地址），<code>-O0</code> 关闭优化（优化会把变量合并、把代码顺序打乱，导致 gdb 显示的变量值和你想的不一样，新手会怀疑人生）。</p>
+        <p>性能测试时一定用 <code>-O2</code>。同一段代码 <code>-O0</code> 和 <code>-O2</code> 能差十倍，讨论性能时不说明优化等级等于没讨论。</p>
+      </div>
+    </section>
+
+    <section id="vscode">
+      <h2><span class="sec-num">04</span>编辑器配置</h2>
+
+      <p>用任何编辑器都能写，但如果用 VS Code，装 <strong>C/C++ 扩展</strong>（ms-vscode.cpptools）之后，在项目根目录建一个 <code>.vscode/tasks.json</code> 就能 <code>Ctrl+Shift+B</code> 一键编译当前文件：</p>
+
+      <figure class="code">
+        <figcaption><span class="code-file">.vscode/tasks.json</span><span class="tag">一键编译</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "g++ build active file",
+      "type": "shell",
+      "command": "g++",
+      "args": [
+        "-std=c++17", "-Wall", "-Wextra", "-g", "-O0",
+        "${file}", "-o", "${fileDirname}\\${fileBasenameNoExtension}.exe"
+      ],
+      "group": { "kind": "build", "isDefault": true }
+    }
+  ]
+}</code></pre>
+      </figure>
+
+      <p>再配一个 <code>launch.json</code> 就能按 F5 直接进断点调试：</p>
+
+      <figure class="code">
+        <figcaption><span class="code-file">.vscode/launch.json</span><span class="tag">F5 调试</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "g++ debug",
+      "type": "cppdbg",
+      "request": "launch",
+      "program": "${fileDirname}\\${fileBasenameNoExtension}.exe",
+      "cwd": "${fileDirname}",
+      "MIMode": "gdb",
+      "miDebuggerPath": "D:\\MinGW\\bin\\gdb.exe",
+      "preLaunchTask": "g++ build active file"
+    }
+  ]
+}</code></pre>
+      </figure>
+
+      <div class="warn">
+        <div class="hd">中文输出乱码</div>
+        <p>Windows 控制台默认代码页是 GBK，源码存成 UTF-8 时中文会变乱码。两个办法：编译时加 <code>-fexec-charset=GBK</code>，或者在 PowerShell 里先执行 <code>chcp 65001</code> 切到 UTF-8。学习阶段建议<strong>尽量用英文输出</strong>，省掉这类干扰。</p>
+      </div>
+    </section>
+
+    <section id="map">
+      <h2><span class="sec-num">05</span>七章学习地图</h2>
+
+      <p>顺序是精心排的，<strong>不要跳</strong>。第 3 章的内存模型是后面所有内容的地基，第 4 章的类需要第 3 章的指针知识，第 6 章的「移动语义」需要第 4 章的「拷贝构造」作为对照。</p>
+
+      <div class="grid-cards">
+        <a class="card" href="./ch01-basics.html">
+          <div class="c-num">CHAPTER 01</div>
+          <div class="c-title">基础语法：先把"能跑"的感觉建立起来</div>
+          <div class="c-desc">基本类型与字节数、四种初始化方式、const/constexpr/auto、运算符与类型转换、控制流、作用域与生命周期。</div>
+          <div class="c-tags"><span>类型</span><span>初始化</span><span>控制流</span><span>作用域</span></div>
+        </a>
+        <a class="card" href="./ch02-functions.html">
+          <div class="c-num">CHAPTER 02</div>
+          <div class="c-title">函数与引用：C++ 最重要的传参机制</div>
+          <div class="c-desc">声明与定义、值传递 vs 引用传递的内存差异、const 引用、重载解析、默认参数、命名空间、递归、函数指针。</div>
+          <div class="c-tags"><span>引用</span><span>重载</span><span>命名空间</span><span>递归</span></div>
+        </a>
+        <a class="card" href="./ch03-memory.html">
+          <div class="c-num">CHAPTER 03</div>
+          <div class="c-title">内存与指针：C++ 的分水岭</div>
+          <div class="c-desc">栈/堆/全局区、指针算术、数组退化、new/delete、悬垂指针、内存泄漏、RAII 思想的由来。</div>
+          <div class="c-tags"><span>指针</span><span>栈与堆</span><span>内存泄漏</span><span>RAII</span></div>
+        </a>
+        <a class="card" href="./ch04-oop.html">
+          <div class="c-num">CHAPTER 04</div>
+          <div class="c-title">类与对象：写出有结构的代码</div>
+          <div class="c-desc">封装、构造/析构、初始化列表、拷贝控制三件套、this、static 成员、运算符重载、继承、虚函数与多态。</div>
+          <div class="c-tags"><span>构造析构</span><span>拷贝控制</span><span>多态</span><span>虚函数</span></div>
+        </a>
+        <a class="card" href="./ch05-stl.html">
+          <div class="c-num">CHAPTER 05</div>
+          <div class="c-title">STL：别再手写数组和循环</div>
+          <div class="c-desc">vector/string/map/unordered_map、迭代器与失效规则、算法库、lambda、pair/tuple/optional，配一个完整实战。</div>
+          <div class="c-tags"><span>vector</span><span>map</span><span>算法</span><span>lambda</span></div>
+        </a>
+        <a class="card" href="./ch06-modern.html">
+          <div class="c-num">CHAPTER 06</div>
+          <div class="c-title">现代 C++：不用 new/delete 也能管理内存</div>
+          <div class="c-desc">unique_ptr/shared_ptr、左值右值与移动语义、模板入门、异常处理、constexpr、结构化绑定。</div>
+          <div class="c-tags"><span>智能指针</span><span>移动语义</span><span>模板</span><span>异常</span></div>
+        </a>
+        <a class="card" href="./ch07-engineering.html">
+          <div class="c-num">CHAPTER 07</div>
+          <div class="c-title">工程与性能：从会写到大厂能用</div>
+          <div class="c-desc">多文件工程与 ODR、CMake、gdb 调试实战、缓存友好与 AoS/SoA、手写矩阵乘法优化、衔接 CUDA。</div>
+          <div class="c-tags"><span>CMake</span><span>gdb</span><span>缓存</span><span>性能</span></div>
+        </a>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>章</th><th>核心问题</th><th>学完你应该能</th></tr></thead>
+          <tbody>
+            <tr><td>1</td><td>一个 C++ 程序由什么构成</td><td>看懂任何基础代码，能写带循环和判断的小工具</td></tr>
+            <tr><td>2</td><td>数据怎么在函数之间流动</td><td>知道什么时候该用 <code>const T&amp;</code>，不再瞎传参数</td></tr>
+            <tr><td>3</td><td>数据存在哪里、什么时候消失</td><td>看懂段错误，定位内存泄漏，解释为什么 AI Infra 代码到处都是指针</td></tr>
+            <tr><td>4</td><td>怎么组织一堆相关的数据和操作</td><td>写出带构造/析构的类，理解 vLLM 里 <code>virtual</code> 的用法</td></tr>
+            <tr><td>5</td><td>怎么不重复造轮子</td><td>用三行 STL 替代三十行手写循环</td></tr>
+            <tr><td>6</td><td>怎么不手动管内存还不泄漏</td><td>全程用智能指针写代码，看懂 <code>std::move</code></td></tr>
+            <tr><td>7</td><td>真实工程长什么样</td><td>拆分多文件项目，用 gdb 抓 bug，做缓存优化实验</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="pace">
+      <h2><span class="sec-num">06</span>学习节奏与检查点</h2>
+
+      <p>这套教程如果连续投入，大约 3～4 周能走完一遍；如果每天只有 1 小时，两个半月。关键是每章都要通过检查点，<strong>过不了就别往下走</strong>。</p>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>阶段</th><th>内容</th><th>通过标准（自测）</th></tr></thead>
+          <tbody>
+            <tr>
+              <td>第 1 周</td><td>第 1、2 章</td>
+              <td>不给任何参考，写出「输入 10 个整数，求最大最小平均值」；能说清 <code>void f(int x)</code> 和 <code>void f(int&amp; x)</code> 的区别</td>
+            </tr>
+            <tr>
+              <td>第 2 周</td><td>第 3、4 章</td>
+              <td>能画出一个程序运行时的内存布局图；能写出一个带构造/析构、并在析构里打印日志的类，观察对象何时被销毁</td>
+            </tr>
+            <tr>
+              <td>第 3 周</td><td>第 5、6 章</td>
+              <td>用 STL 重写第 2 周的练习题，代码行数减少一半以上；能用 <code>unique_ptr</code> 管理动态数组且不泄漏</td>
+            </tr>
+            <tr>
+              <td>第 4 周</td><td>第 7 章</td>
+              <td>把项目拆成 3 个文件编译通过；用 gdb 定位一个人为制造的空指针崩溃并说出崩在第几行；矩阵乘法优化后比朴素版快 2 倍以上</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="tip">
+        <div class="hd">怎么知道自己真的学会了</div>
+        <p>合上教程，用白纸写下：「一个 <code>vector&lt;int&gt;</code> 从创建到销毁，内存里发生了什么」。能写满半页纸，说明第 3、5 章过关了。写不出来，就回去重读对应小节——这是最诚实的自测方式。</p>
+      </div>
+    </section>
+
+    <section id="glossary">
+      <h2><span class="sec-num">07</span>术语速查表</h2>
+
+      <p>这些词会在后面反复出现，先混个眼熟，不用现在全懂。</p>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>术语</th><th>英文</th><th>一句话解释</th><th>详见</th></tr></thead>
+          <tbody>
+            <tr><td>编译单元</td><td>translation unit</td><td>一个 .cpp 文件经过预处理后的结果，是编译的最小单位</td><td>第 7 章</td></tr>
+            <tr><td>声明 / 定义</td><td>declaration / definition</td><td>声明是「我知道有这么个东西」，定义是「它真的是这样」</td><td>第 2 章</td></tr>
+            <tr><td>左值 / 右值</td><td>lvalue / rvalue</td><td>能取地址的是左值（有名字有位置），临时结果的是右值</td><td>第 6 章</td></tr>
+            <tr><td>引用</td><td>reference</td><td>变量的别名，必须在定义时绑定，之后不能改绑</td><td>第 2 章</td></tr>
+            <tr><td>指针</td><td>pointer</td><td>存地址的变量，可以为空、可以改指向、可以做算术</td><td>第 3 章</td></tr>
+            <tr><td>栈 / 堆</td><td>stack / heap</td><td>栈是函数调用自动管理的区域（快、小），堆是手动申请的区域（慢、大）</td><td>第 3 章</td></tr>
+            <tr><td>RAII</td><td>Resource Acquisition Is Initialization</td><td>资源在构造时获取、在析构时释放，靠对象生命周期自动管理</td><td>第 3、4 章</td></tr>
+            <tr><td>拷贝构造</td><td>copy constructor</td><td>用已有对象创建新对象时调用的函数，默认是逐成员复制</td><td>第 4 章</td></tr>
+            <tr><td>移动语义</td><td>move semantics</td><td>把资源「搬走」而不是「复制一份」，避免大块内存拷贝</td><td>第 6 章</td></tr>
+            <tr><td>多态</td><td>polymorphism</td><td>用基类指针调用派生类的实现，靠虚函数表实现</td><td>第 4 章</td></tr>
+            <tr><td>模板</td><td>template</td><td>写一份代码适配多种类型，编译期展开</td><td>第 6 章</td></tr>
+            <tr><td>迭代器失效</td><td>iterator invalidation</td><td>容器扩容后原来拿到的迭代器指向错误位置，是经典崩溃来源</td><td>第 5 章</td></tr>
+            <tr><td>ODR</td><td>One Definition Rule</td><td>同一个实体在全程序只能有一份定义，违反就链接报错</td><td>第 7 章</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="faq">
+      <h2><span class="sec-num">08</span>新手十大坑（先看一眼，踩的时候回来对号入座）</h2>
+
+      <ol>
+        <li><strong><code>expected ';' before ...</code></strong> —— 上一行末尾少分号。注意报错行号常常是「问题的下一行」。</li>
+        <li><strong><code>undefined reference to 'std::cout'</code></strong> —— 用了 <code>cout</code> 但没 <code>#include &lt;iostream&gt;</code>，或者忘了 <code>std::</code> 前缀。</li>
+        <li><strong>段错误 / 程序直接闪退</strong> —— 十有八九是空指针、数组越界、或者访问了已释放的内存。第 3 章专门治这个。</li>
+        <li><strong><code>segmentation fault</code> 但不报具体行</strong> —— 用 <code>g++ -g</code> 重新编译，再 <code>gdb .\a.exe</code> 里 <code>run</code>，崩了就 <code>bt</code> 看调用栈。</li>
+        <li><strong>循环里 <code>for (int i = 0; i &lt;= n; i++)</code></strong> —— 差一错误，这是所有 C 系语言最高频的 bug。</li>
+        <li><strong>忘了初始化变量</strong> —— C++ 局部变量不会自动清零，里面是随机垃圾值。养成「定义时就初始化」的习惯。</li>
+        <li><strong>把 <code>=</code> 写成 <code>==</code></strong> —— <code>if (a = 1)</code> 在 C++ 里合法（赋值表达式有值），会静默出错。</li>
+        <li><strong>整数除法</strong> —— <code>7 / 2</code> 结果是 <code>3</code>，不是 3.5。要小数就写 <code>7.0 / 2</code>。</li>
+        <li><strong>返回局部变量的指针/引用</strong> —— 函数结束时局部变量已销毁，返回的地址是野指针。</li>
+        <li><strong>头文件里写函数定义</strong> —— 多个 .cpp 包含它就会 <code>multiple definition</code> 链接错误。</li>
+      </ol>
+
+      <div class="note">
+        <div class="hd">心态提示</div>
+        <p>C++ 报错信息又长又吓人，这是历史包袱，不是你的问题。看报错的正确姿势：<strong>只读第一个 error 的「文件:行:列」和冒号后那句，剩下的 note 是补充</strong>。真正的错误基本都在最前面那一个。</p>
+      </div>
+
+      <div class="pager">
+        <a class="next" href="./ch01-basics.html">
+          <span class="dir">下一章 →</span>
+          <span class="ttl">第 1 章 · 基础语法</span>
+        </a>
+      </div>
+    </section>
+
+  </main>
+</div>
+
+<footer class="page-foot">
+  C++ 快速入门 · 配套源码在 <code>code/</code> 目录，每章一个可独立编译的 .cpp
+</footer>
+
+<script src="./assets/app.js"></script>
+</body>
+</html>

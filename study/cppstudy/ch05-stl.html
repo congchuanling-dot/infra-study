@@ -1,0 +1,1729 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>第 5 章 · STL 标准库</title>
+<link rel="stylesheet" href="./assets/style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="brand" href="./index.html"><span class="dot"></span>C++ 快速入门</a>
+    <nav class="topnav">
+      <a href="./index.html">首页</a>
+      <a href="./ch01-basics.html">1 基础</a>
+      <a href="./ch02-functions.html">2 函数</a>
+      <a href="./ch03-memory.html">3 内存</a>
+      <a href="./ch04-oop.html">4 对象</a>
+      <a href="./ch05-stl.html" class="on">5 STL</a>
+      <a href="./ch06-modern.html">6 现代</a>
+      <a href="./ch07-engineering.html">7 工程</a>
+    </nav>
+  </div>
+</header>
+
+<div class="hero">
+  <div class="kicker">Chapter 05</div>
+  <h1>STL：<span class="grad">别再手写数组和循环了</span></h1>
+  <p class="lede">
+    第 3 章你手写了一个 <code>IntVector</code>，第 4 章又写了一遍深拷贝。这一章告诉你：
+    <strong>这些标准库都已经做好了，而且比你的版本更快、更安全</strong>。学会用 STL，你的代码量能砍掉一半，bug 率能砍掉更多。
+  </p>
+  <div class="meta-line">
+    <span>· 预计用时 4 小时</span>
+    <span>· 练习 9 题</span>
+    <span>· 配套源码 code/ch05_stl.cpp</span>
+  </div>
+</div>
+
+<div class="layout">
+
+  <aside class="toc">
+    <div class="toc-title">本章目录</div>
+    <a href="#s1">5.1 容器全景图</a>
+    <a href="#s2">5.2 vector 详解</a>
+    <a href="#s3">5.3 vector 扩容与迭代器失效</a>
+    <a href="#s4">5.4 string</a>
+    <a href="#s5">5.5 array 与二维结构</a>
+    <a href="#s6">5.6 map / unordered_map / set</a>
+    <a href="#s7">5.7 迭代器与 range-for</a>
+    <a href="#s8">5.8 算法库</a>
+    <a href="#s9">5.9 lambda 进阶</a>
+    <a href="#s10">5.10 pair / tuple / optional</a>
+    <a href="#s11">5.11 实战：词频统计与 TopK</a>
+    <a href="#ex">5.12 练习（9 题）</a>
+  </aside>
+
+  <main>
+
+    <section id="s1">
+      <h2><span class="sec-num">5.1</span>容器全景图</h2>
+
+      <p>STL 提供了一组现成的数据结构，每个都针对特定场景优化。选错容器会让性能差一个数量级，所以先看清它们的特性。</p>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>容器</th><th>内存布局</th><th>随机访问</th><th>插入删除</th><th>查找</th><th>典型场景</th></tr></thead>
+          <tbody>
+            <tr><td><code>std::vector</code></td><td>连续</td><td>O(1)</td><td>尾部 O(1)，中间 O(n)</td><td>O(n)</td><td><strong>默认选择</strong>，99% 场景</td></tr>
+            <tr><td><code>std::array</code></td><td>连续</td><td>O(1)</td><td>不可变</td><td>O(n)</td><td>大小编译期固定的数组</td></tr>
+            <tr><td><code>std::deque</code></td><td>分段连续</td><td>O(1)</td><td>头尾 O(1)</td><td>O(n)</td><td>需要在头部插入</td></tr>
+            <tr><td><code>std::list</code></td><td>链表</td><td>不支持</td><td>任意位置 O(1)</td><td>O(n)</td><td>大量中间插入删除（很少用）</td></tr>
+            <tr><td><code>std::string</code></td><td>连续</td><td>O(1)</td><td>尾部均摊 O(1)</td><td>O(n)</td><td>文本</td></tr>
+            <tr><td><code>std::map</code></td><td>红黑树</td><td>不支持</td><td>O(log n)</td><td>O(log n)</td><td>需要有序遍历</td></tr>
+            <tr><td><code>std::unordered_map</code></td><td>哈希表</td><td>不支持</td><td>平均 O(1)</td><td>平均 O(1)</td><td>纯查找，不关心顺序</td></tr>
+            <tr><td><code>std::set</code></td><td>红黑树</td><td>不支持</td><td>O(log n)</td><td>O(log n)</td><td>有序去重集合</td></tr>
+            <tr><td><code>std::unordered_set</code></td><td>哈希表</td><td>不支持</td><td>平均 O(1)</td><td>平均 O(1)</td><td>去重 + 快速判存在</td></tr>
+            <tr><td><code>std::stack</code> / <code>queue</code></td><td>适配器</td><td>不支持</td><td>O(1)</td><td>—</td><td>栈 / 队列语义</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="tip">
+        <div class="hd">默认选择原则</div>
+        <p><strong>不知道选哪个，就选 <code>std::vector</code>。</strong>它内存连续，缓存友好，几乎所有操作都够快。只有在明确需要「按 key 快速查找」时才用 <code>unordered_map</code>，需要「有序遍历」时才用 <code>map</code>。</p>
+        <p><code>std::list</code> 在实战中几乎不用——链表节点分散在内存里，缓存命中率极差，现代 CPU 上往往比 vector 慢，尽管理论复杂度更低。</p>
+      </div>
+    </section>
+
+    <section id="s2">
+      <h2><span class="sec-num">5.2</span>vector 详解</h2>
+
+      <figure class="code">
+        <figcaption><span class="code-file">vector_basic.cpp</span><span class="tag">可编译</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;iostream&gt;
+#include &lt;vector&gt;
+
+int main() {
+    // 构造的五种方式
+    std::vector&lt;int&gt; v1;                       // 空
+    std::vector&lt;int&gt; v2(5);                    // 5 个元素，值初始化（全 0）
+    std::vector&lt;int&gt; v3(5, 7);                 // 5 个 7
+    std::vector&lt;int&gt; v4{1, 2, 3};              // 列表初始化，3 个元素
+    std::vector&lt;int&gt; v5 = {1, 2, 3};           // 同上（注意区分 v2 的括号）
+
+    std::cout &lt;&lt; "v2.size()=" &lt;&lt; v2.size() &lt;&lt; " v2[0]=" &lt;&lt; v2[0] &lt;&lt; "\n";
+    std::cout &lt;&lt; "v3.size()=" &lt;&lt; v3.size() &lt;&lt; " v3[0]=" &lt;&lt; v3[0] &lt;&lt; "\n";
+    std::cout &lt;&lt; "v4.size()=" &lt;&lt; v4.size() &lt;&lt; "\n";
+
+    // 增
+    v4.push_back(4);                           // 尾部追加
+    v4.insert(v4.begin() + 1, 99);             // 在位置 1 插入
+
+    // 删
+    v4.pop_back();                             // 删尾部
+    v4.erase(v4.begin());                      // 删第一个
+
+    // 访问
+    std::cout &lt;&lt; "front=" &lt;&lt; v4.front() &lt;&lt; " back=" &lt;&lt; v4.back() &lt;&lt; "\n";
+    std::cout &lt;&lt; "v4[1]=" &lt;&lt; v4[1] &lt;&lt; " at(1)=" &lt;&lt; v4.at(1) &lt;&lt; "\n";
+
+    // 清空
+    v4.clear();
+    std::cout &lt;&lt; "clear 后 size=" &lt;&lt; v4.size() &lt;&lt; " empty=" &lt;&lt; v4.empty() &lt;&lt; "\n";
+    return 0;
+}</code></pre>
+      </figure>
+
+      <div class="output">v2.size()=5 v2[0]=0
+v3.size()=5 v3[0]=7
+v4.size()=3
+front=2 back=3
+v4[1]=3 at(1)=3
+clear 后 size=0 empty=1</div>
+
+      <div class="warn">
+        <div class="hd">圆括号和花括号必须分清</div>
+        <p><code>std::vector&lt;int&gt; a(5)</code> 是「5 个元素，值 0」，<code>std::vector&lt;int&gt; b{5}</code> 是「1 个元素，值 5」。差一个符号，元素个数差 5 倍。</p>
+        <p>这是个经典陷阱，代码审查时要特别看一眼。</p>
+      </div>
+
+      <h3><code>[]</code> 和 <code>at()</code> 的区别</h3>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th></th><th><code>v[i]</code></th><th><code>v.at(i)</code></th></tr></thead>
+          <tbody>
+            <tr><td>越界行为</td><td>未定义行为（可能读到脏数据、可能崩溃）</td><td>抛 <code>std::out_of_range</code> 异常</td></tr>
+            <tr><td>性能</td><td>无开销</td><td>有一次边界检查</td></tr>
+            <tr><td>建议</td><td>热循环里用，但要自己保证下标正确</td><td>对外接口、不确定输入时用</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>size 与 capacity 的区别</h3>
+
+      <p>这是理解 vector 性能的关键：</p>
+
+      <ul>
+        <li><strong><code>size()</code></strong>：当前有几个元素。</li>
+        <li><strong><code>capacity()</code></strong>：已经申请了能放几个元素的内存。</li>
+      </ul>
+
+      <figure class="code">
+        <figcaption><span class="code-file">capacity.cpp</span><span class="tag">可编译</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;iostream&gt;
+#include &lt;vector&gt;
+
+int main() {
+    std::vector&lt;int&gt; v;
+    std::cout &lt;&lt; "初始: size=" &lt;&lt; v.size() &lt;&lt; " cap=" &lt;&lt; v.capacity() &lt;&lt; "\n";
+
+    for (int i = 0; i &lt; 10; ++i) {
+        v.push_back(i);
+        std::cout &lt;&lt; "push " &lt;&lt; i &lt;&lt; " → size=" &lt;&lt; v.size()
+                  &lt;&lt; " cap=" &lt;&lt; v.capacity() &lt;&lt; "\n";
+    }
+
+    std::cout &lt;&lt; "---\n";
+    std::vector&lt;int&gt; w;
+    w.reserve(10);                     // 一次申请够
+    for (int i = 0; i &lt; 10; ++i) w.push_back(i);
+    std::cout &lt;&lt; "reserve 后: size=" &lt;&lt; w.size() &lt;&lt; " cap=" &lt;&lt; w.capacity() &lt;&lt; "\n";
+    return 0;
+}</code></pre>
+      </figure>
+
+      <div class="output">初始: size=0 cap=0
+push 0 → size=1 cap=1
+push 1 → size=2 cap=2
+push 2 → size=3 cap=4
+push 3 → size=4 cap=4
+push 4 → size=5 cap=8
+push 5 → size=6 cap=8
+push 6 → size=7 cap=8
+push 7 → size=8 cap=8
+push 8 → size=9 cap=16
+push 9 → size=10 cap=16
+---
+reserve 后: size=10 cap=10</div>
+
+      <p>看到规律了吗？容量按 <strong>1 → 2 → 4 → 8 → 16</strong> 翻倍增长。每次扩容做的操作是：</p>
+
+      <pre class="diagram"><span class="hl">扩容三步骤（每次 push_back 触发扩容时）</span>
+
+  旧内存（cap=4, size=4）        新内存（cap=8）
+  ┌──┬──┬──┬──┐                ┌──┬──┬──┬──┬──┬──┬──┬──┐
+  │a │b │c │d │                │a │b │c │d │  │  │  │  │
+  └──┴──┴──┴──┘                └──┴──┴──┴──┴──┴──┴──┴──┘
+        │                              ▲
+        └────── ① 申请 2 倍内存 ────────┘
+               ② 把旧元素逐个拷贝/移动过去
+               ③ 释放旧内存
+
+  <span class="dim">结论：扩容时整个数组要搬一次，所以均摊 O(1)，但单次可能是 O(n)</span></pre>
+
+      <div class="tip">
+        <div class="hd">预知大小时一定要 reserve</div>
+        <p>如果你知道要放 <code>n</code> 个元素，<code>v.reserve(n)</code> 能避免 10 多次重新分配和拷贝。处理百万级数据时这是数量级的差异。</p>
+        <p>注意 <code>reserve</code> 只改 capacity 不改 size，<code>v[0]</code> 此时还是非法的。要同时改 size 用 <code>v.resize(n)</code>。</p>
+      </div>
+    </section>
+
+    <section id="s3">
+      <h2><span class="sec-num">5.3</span>vector 扩容与迭代器失效</h2>
+
+      <p>这是 C++ 里最经典的坑之一，必须彻底理解。</p>
+
+      <h3>迭代器是什么</h3>
+
+      <p>迭代器是「指向容器元素的指针抽象」。<code>v.begin()</code> 指向第一个元素，<code>v.end()</code> 指向最后一个元素的<strong>下一个位置</strong>（不是最后一个！）。</p>
+
+      <figure class="code">
+        <figcaption><span class="code-file">iterator_basic.cpp</span><span class="tag">可编译</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;iostream&gt;
+#include &lt;vector&gt;
+
+int main() {
+    std::vector&lt;int&gt; v{10, 20, 30, 40};
+
+    // 三种遍历方式
+    for (std::vector&lt;int&gt;::iterator it = v.begin(); it != v.end(); ++it) {
+        std::cout &lt;&lt; *it &lt;&lt; " ";              // 解引用拿元素
+    }
+    std::cout &lt;&lt; "\n";
+
+    for (auto it = v.begin(); it != v.end(); ++it) {   // auto 简化
+        std::cout &lt;&lt; *it &lt;&lt; " ";
+    }
+    std::cout &lt;&lt; "\n";
+
+    for (const auto&amp; x : v) {                          // range-for，最推荐
+        std::cout &lt;&lt; x &lt;&lt; " ";
+    }
+    std::cout &lt;&lt; "\n";
+
+    // 迭代器支持算术
+    auto it = v.begin();
+    std::cout &lt;&lt; "*(it+2) = " &lt;&lt; *(it + 2) &lt;&lt; "\n";     // 30
+    std::cout &lt;&lt; "end - begin = " &lt;&lt; (v.end() - v.begin()) &lt;&lt; "\n";  // 4
+    return 0;
+}</code></pre>
+      </figure>
+
+      <div class="output">10 20 30 40
+10 20 30 40
+10 20 30 40
+*(it+2) = 30
+end - begin = 4</div>
+
+      <h3>失效：最典型的崩溃现场</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">invalidate.cpp</span><span class="tag">未定义行为</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;iostream&gt;
+#include &lt;vector&gt;
+
+int main() {
+    std::vector&lt;int&gt; v{1, 2, 3};
+
+    int* p = &amp;v[0];              // 或者 auto it = v.begin();
+    std::cout &lt;&lt; "扩容前 p 指向 " &lt;&lt; (void*)p &lt;&lt; "\n";
+
+    v.push_back(4);              // 触发扩容！内存搬家了
+    v.push_back(5);
+    v.push_back(6);
+
+    std::cout &lt;&lt; "扩容后 &amp;v[0] = " &lt;&lt; (void*)&amp;v[0] &lt;&lt; "\n";
+    std::cout &lt;&lt; "*p = " &lt;&lt; *p &lt;&lt; "\n";    // p 已失效，读的是已释放内存
+    return 0;
+}</code></pre>
+      </figure>
+
+      <div class="output">扩容前 p 指向 0x14b16b0
+扩容后 &v[0] = 0x14b1a40
+*p = 1</div>
+
+      <p>地址变了！<code>p</code> 还指着旧的那块已释放的内存。这里"碰巧"还读到 1，但只要那块内存被别的代码用了，就会读到垃圾值。</p>
+
+      <h3>失效规则表</h3>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>对 vector 的操作</th><th>失效范围</th></tr></thead>
+          <tbody>
+            <tr><td>扩容（push_back/insert 触发重新分配）</td><td><strong>全部</strong>迭代器、指针、引用失效</td></tr>
+            <tr><td>push_back 但未扩容</td><td>仅 <code>end()</code> 失效</td></tr>
+            <tr><td>insert / erase 在中间</td><td>插入/删除位置<strong>之后</strong>的全部失效</td></tr>
+            <tr><td>reserve / resize / shrink_to_fit</td><td>可能全部失效</td></tr>
+            <tr><td>clear</td><td>全部失效（capacity 保留）</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>一个高频 bug：边遍历边删除</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">erase_bug.cpp</span><span class="tag">错误写法 vs 正确写法</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;iostream&gt;
+#include &lt;vector&gt;
+
+int main() {
+    // ❌ 错误：erase 之后 it 失效，++it 是未定义行为
+    // for (auto it = v.begin(); it != v.end(); ++it) {
+    //     if (*it % 2 == 0) v.erase(it);
+    // }
+
+    // ✅ 正确：erase 返回下一元素的有效迭代器
+    std::vector&lt;int&gt; v{1, 2, 3, 4, 5, 6};
+    for (auto it = v.begin(); it != v.end(); ) {
+        if (*it % 2 == 0) {
+            it = v.erase(it);        // 用返回值更新 it，不要 ++
+        } else {
+            ++it;
+        }
+    }
+    for (int x : v) std::cout &lt;&lt; x &lt;&lt; " ";   // 1 3 5
+    std::cout &lt;&lt; "\n";
+
+    // ✅ 更推荐：erase-remove 惯用法（5.8 节详讲）
+    std::vector&lt;int&gt; w{1, 2, 3, 4, 5, 6};
+    w.erase(std::remove_if(w.begin(), w.end(),
+                           [](int x) { return x % 2 == 0; }),
+            w.end());
+    for (int x : w) std::cout &lt;&lt; x &lt;&lt; " ";
+    std::cout &lt;&lt; "\n";
+    return 0;
+}</code></pre>
+      </figure>
+
+      <div class="output">1 3 5
+1 3 5</div>
+
+      <div class="danger">
+        <div class="hd">三条铁律</div>
+        <ol>
+          <li>拿了迭代器/指针/引用后，<strong>不要做可能触发扩容的操作</strong>（push_back、insert）。</li>
+          <li>边遍历边删除，<strong>必须用 <code>it = v.erase(it)</code></strong> 的写法。</li>
+          <li>需要在下标循环里 push_back，<strong>改用下标 <code>v[i]</code> 而不是迭代器</strong>（下标不会失效，但要注意 size 在变）。</li>
+        </ol>
+      </div>
+    </section>
+
+    <section id="s4">
+      <h2><span class="sec-num">5.4</span>string</h2>
+
+      <p><code>std::string</code> 本质是「管理 char 数组的类」，所以前面所有的 vector 知识基本通用。</p>
+
+      <figure class="code">
+        <figcaption><span class="code-file">string_demo.cpp</span><span class="tag">可编译</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;iostream&gt;
+#include &lt;string&gt;
+
+int main() {
+    std::string s = "hello";
+
+    // 长度与访问
+    std::cout &lt;&lt; "size=" &lt;&lt; s.size() &lt;&lt; " s[1]=" &lt;&lt; s[1] &lt;&lt; "\n";
+
+    // 拼接
+    s += ", world";
+    std::cout &lt;&lt; s &lt;&lt; "\n";
+
+    // 查找
+    std::size_t pos = s.find("world");
+    std::cout &lt;&lt; "find(\"world\") = " &lt;&lt; pos &lt;&lt; "\n";
+    std::cout &lt;&lt; "find(\"xyz\") = " &lt;&lt; (s.find("xyz") == std::string::npos) &lt;&lt; "\n";  // 1 表示没找到
+
+    // 截取子串
+    std::cout &lt;&lt; "substr(0,5) = " &lt;&lt; s.substr(0, 5) &lt;&lt; "\n";
+    std::cout &lt;&lt; "substr(7)   = " &lt;&lt; s.substr(7) &lt;&lt; "\n";
+
+    // 替换与删除
+    std::string t = "abcabc";
+    t.replace(0, 3, "XYZ");                       // 从 0 开始 3 个字符换成 XYZ
+    std::cout &lt;&lt; "replace → " &lt;&lt; t &lt;&lt; "\n";
+    t.erase(3, 3);                                // 从 3 开始删 3 个
+    std::cout &lt;&lt; "erase   → " &lt;&lt; t &lt;&lt; "\n";
+
+    // 与 C 字符串互转
+    const char* cstr = s.c_str();                 // string → const char*
+    std::string from_c(cstr);                     // const char* → string
+    std::cout &lt;&lt; "c_str: " &lt;&lt; cstr &lt;&lt; "\n";
+
+    // 数字与字符串互转
+    int n = std::stoi("123");
+    double d = std::stod("3.14");
+    std::string ns = std::to_string(456);
+    std::cout &lt;&lt; n &lt;&lt; " " &lt;&lt; d &lt;&lt; " " &lt;&lt; ns &lt;&lt; "\n";
+    return 0;
+}</code></pre>
+      </figure>
+
+      <div class="output">size=5 s[1]=e
+hello, world
+find("world") = 7
+find("xyz") = 1
+substr(0,5) = hello
+substr(7)   = world
+replace → XYZabc
+erase   → XYZ
+c_str: hello, world
+123 3.14 456</div>
+
+      <div class="warn">
+        <div class="hd">三个 string 的坑</div>
+        <p><strong>① <code>find</code> 找不到返回 <code>npos</code>（一个很大的无符号数），不要和 -1 比较。</strong>正确写法是 <code>== std::string::npos</code>。</p>
+        <p><strong>② <code>c_str()</code> 返回的指针在 string 修改后失效。</strong>不要保存它长期使用。</p>
+        <p><strong>③ <code>std::stoi</code> 遇到非法输入会抛异常</strong>（<code>std::invalid_argument</code>），不会返回 0。所以要包 try-catch，或者用 C++17 的 <code>std::from_chars</code>。</p>
+      </div>
+
+      <h3>string_view：只读且零拷贝（C++17）</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">string_view.cpp</span><span class="tag">可编译</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;iostream&gt;
+#include &lt;string&gt;
+#include &lt;string_view&gt;
+
+// 参数用 string_view：既能接 const char*，也能接 string，还不拷贝
+void print_sv(std::string_view sv) {
+    std::cout &lt;&lt; "[" &lt;&lt; sv &lt;&lt; "] len=" &lt;&lt; sv.size() &lt;&lt; "\n";
+}
+
+// 对比：const string&amp; 接 const char* 时会构造临时 string（有拷贝）
+void print_str(const std::string&amp; s) {
+    std::cout &lt;&lt; "[" &lt;&lt; s &lt;&lt; "]\n";
+}
+
+int main() {
+    std::string s = "hello world";
+    const char* c = "raw pointer";
+
+    print_sv(s);                        // 不拷贝
+    print_sv(c);                        // 不拷贝（string 版本这里会构造临时 string）
+    print_sv(std::string_view(s).substr(0, 5));   // 子串也不拷贝
+
+    print_str(s);
+    print_str(c);
+    return 0;
+}</code></pre>
+      </figure>
+
+      <div class="output">[hello world] len=11
+[raw pointer] len=11
+[hello] len=5
+[hello world]
+[raw pointer]</div>
+
+      <div class="note">
+        <div class="hd">string_view 的注意事项</div>
+        <p>它<strong>不拥有内存</strong>，只是个「指针 + 长度」的视图。所以不能从一个临时 string 创建 string_view 然后长期保存——临时对象销毁后视图就悬空了。</p>
+        <p>用途：函数参数。把 <code>void f(const std::string&amp;)</code> 改成 <code>void f(std::string_view)</code> 通常更好（避免临时构造）。</p>
+      </div>
+    </section>
+
+    <section id="s5">
+      <h2><span class="sec-num">5.5</span>array 与二维结构</h2>
+
+      <h3>std::array：大小编译期固定的数组</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">array_demo.cpp</span><span class="tag">可编译</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;iostream&gt;
+#include &lt;array&gt;
+
+int main() {
+    std::array&lt;int, 5&gt; a{1, 2, 3, 4, 5};     // 大小是类型的一部分
+
+    std::cout &lt;&lt; "size = " &lt;&lt; a.size() &lt;&lt; "\n";      // 不会退化成指针
+    std::cout &lt;&lt; "a[2] = " &lt;&lt; a[2] &lt;&lt; "\n";
+    std::cout &lt;&lt; "at(2) = " &lt;&lt; a.at(2) &lt;&lt; "\n";     // 越界会抛异常
+
+    // 支持 range-for、迭代器、算法
+    for (const auto&amp; x : a) std::cout &lt;&lt; x &lt;&lt; " ";
+    std::cout &lt;&lt; "\n";
+
+    // 相比裸数组的优势：能赋值、能作为返回值、能拿到 size
+    std::array&lt;int, 5&gt; b = a;                  // 裸数组不能这样赋值
+    b[0] = 100;
+    std::cout &lt;&lt; "a[0]=" &lt;&lt; a[0] &lt;&lt; " b[0]=" &lt;&lt; b[0] &lt;&lt; "\n";   // 1 100
+    return 0;
+}</code></pre>
+      </figure>
+
+      <div class="output">size = 5
+a[2] = 3
+at(2) = 3
+1 2 3 4 5
+a[0]=1 b[0]=100</div>
+
+      <h3>二维数据：三种写法</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">matrix_2d.cpp</span><span class="tag">可编译</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;iostream&gt;
+#include &lt;vector&gt;
+
+int main() {
+    const int R = 2, C = 3;
+
+    // 写法一：vector&lt;vector&lt;int&gt;&gt;（直观，但每行内存不连续）
+    std::vector&lt;std::vector&lt;int&gt;&gt; m1(R, std::vector&lt;int&gt;(C, 0));
+    m1[1][2] = 5;
+    std::cout &lt;&lt; "m1[1][2] = " &lt;&lt; m1[1][2] &lt;&lt; "\n";
+
+    // 写法二：一维数组 + 手动算下标（性能最好，工业写法）
+    std::vector&lt;int&gt; m2(R * C, 0);
+    auto at = [&amp;](int i, int j) -&gt; int&amp; { return m2[i * C + j]; };
+    at(1, 2) = 7;
+    std::cout &lt;&lt; "m2[1][2] = " &lt;&lt; at(1, 2) &lt;&lt; "\n";
+
+    // 写法三：扁平打印验证两者一致
+    for (int i = 0; i &lt; R; ++i) {
+        for (int j = 0; j &lt; C; ++j) {
+            std::cout &lt;&lt; m2[i * C + j] &lt;&lt; " ";
+        }
+        std::cout &lt;&lt; "\n";
+    }
+    return 0;
+}</code></pre>
+      </figure>
+
+      <div class="output">m1[1][2] = 5
+m2[1][2] = 7
+0 0 0
+0 0 7</div>
+
+      <div class="tip">
+        <div class="hd">为什么工业代码用写法二</div>
+        <p><code>vector&lt;vector&lt;int&gt;&gt;</code> 的每一行是<strong>独立的堆块</strong>，行之间地址不连续。逐行访问时 CPU 缓存预取效果差，而且每次 <code>m[i][j]</code> 要多读一层指针。</p>
+        <p>PyTorch 的 tensor 就是「一维连续 + stride 计算下标」：<code>offset = i * stride[0] + j * stride[1]</code>。理解这一点，你以后看 <code>tensor.stride()</code>、<code>view()</code>、<code>permute()</code> 就明白原理了。</p>
+      </div>
+    </section>
+
+    <section id="s6">
+      <h2><span class="sec-num">5.6</span>map / unordered_map / set</h2>
+
+      <h3>map：有序的键值对</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">map_demo.cpp</span><span class="tag">可编译</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;iostream&gt;
+#include &lt;map&gt;
+#include &lt;string&gt;
+
+int main() {
+    std::map&lt;std::string, int&gt; scores;
+
+    // 插入的三种方式
+    scores["alice"] = 90;                       // 最简单，不存在会创建
+    scores.insert({"bob", 85});
+    scores.insert(std::make_pair("carol", 95));
+
+    // 注意：[] 访问不存在的 key 会"自动创建"并值初始化！
+    std::cout &lt;&lt; "不存在的 dave: " &lt;&lt; scores["dave"] &lt;&lt; "\n";   // 0
+    std::cout &lt;&lt; "现在 size = " &lt;&lt; scores.size() &lt;&lt; "\n";       // 4，被污染了
+
+    // 正确查询方式
+    auto it = scores.find("bob");
+    if (it != scores.end()) {
+        std::cout &lt;&lt; "bob = " &lt;&lt; it-&gt;second &lt;&lt; "\n";
+    }
+    if (scores.count("zzz") == 0) {
+        std::cout &lt;&lt; "zzz 不存在\n";
+    }
+
+    // map 按 key 自动排序（字典序）
+    for (const auto&amp; kv : scores) {
+        std::cout &lt;&lt; kv.first &lt;&lt; " = " &lt;&lt; kv.second &lt;&lt; "\n";
+    }
+    return 0;
+}</code></pre>
+      </figure>
+
+      <div class="output">不存在的 dave: 0
+现在 size = 4
+bob = 85
+zzz 不存在
+alice = 90
+bob = 85
+carol = 95
+dave = 0</div>
+
+      <div class="danger">
+        <div class="hd"><code>m[key]</code> 会插入！这是 map 最大的坑</div>
+        <p>「查询某个 key 是否存在」<strong>绝不能用 <code>if (m[key])</code></strong>，因为它会创建这个 key。正确做法：<code>m.find(key)</code> 或 <code>m.count(key)</code>。</p>
+        <p>C++17 提供了 <code>m.contains(key)</code>，最直观。<code>[]</code> 只应该用在「确定要写入」的场合。</p>
+      </div>
+
+      <h3>unordered_map：哈希表</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">unordered_map.cpp</span><span class="tag">可编译</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;iostream&gt;
+#include &lt;unordered_map&gt;
+#include &lt;map&gt;
+#include &lt;string&gt;
+
+int main() {
+    std::unordered_map&lt;std::string, int&gt; um;
+    um["b"] = 2;
+    um["a"] = 1;
+    um["c"] = 3;
+
+    std::cout &lt;&lt; "unordered_map 遍历（顺序不保证）:\n";
+    for (const auto&amp; kv : um) {
+        std::cout &lt;&lt; "  " &lt;&lt; kv.first &lt;&lt; " = " &lt;&lt; kv.second &lt;&lt; "\n";
+    }
+
+    std::map&lt;std::string, int&gt; m;
+    m["b"] = 2;
+    m["a"] = 1;
+    m["c"] = 3;
+
+    std::cout &lt;&lt; "map 遍历（按 key 排序）:\n";
+    for (const auto&amp; kv : m) {
+        std::cout &lt;&lt; "  " &lt;&lt; kv.first &lt;&lt; " = " &lt;&lt; kv.second &lt;&lt; "\n";
+    }
+    return 0;
+}</code></pre>
+      </figure>
+
+      <div class="output">unordered_map 遍历（顺序不保证）:
+  c = 3
+  a = 1
+  b = 2
+map 遍历（按 key 排序）:
+  a = 1
+  b = 2
+  c = 3</div>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th></th><th><code>map</code></th><th><code>unordered_map</code></th></tr></thead>
+          <tbody>
+            <tr><td>底层</td><td>红黑树</td><td>哈希表</td></tr>
+            <tr><td>查找</td><td>O(log n)</td><td>平均 O(1)，最坏 O(n)</td></tr>
+            <tr><td>遍历顺序</td><td>按 key 排序</td><td>不确定</td></tr>
+            <tr><td>内存</td><td>较省</td><td>较大（要存桶）</td></tr>
+            <tr><td>适用</td><td>需要有序、范围查询</td><td>纯查找、计数</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>set：自动去重且有序</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">set_demo.cpp</span><span class="tag">可编译</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;iostream&gt;
+#include &lt;set&gt;
+#include &lt;vector&gt;
+
+int main() {
+    std::set&lt;int&gt; s;
+
+    s.insert(3);
+    s.insert(1);
+    s.insert(2);
+    s.insert(1);              // 重复，被忽略
+
+    std::cout &lt;&lt; "size = " &lt;&lt; s.size() &lt;&lt; "\n";      // 3
+    for (int x : s) std::cout &lt;&lt; x &lt;&lt; " ";           // 1 2 3
+    std::cout &lt;&lt; "\n";
+
+    // 判断存在
+    std::cout &lt;&lt; "contains(2) = " &lt;&lt; (s.count(2) &gt; 0) &lt;&lt; "\n";
+
+    // 用 set 给 vector 去重
+    std::vector&lt;int&gt; v{5, 3, 5, 1, 3};
+    std::set&lt;int&gt; uniq(v.begin(), v.end());          // 用迭代器范围构造
+    std::cout &lt;&lt; "去重后: ";
+    for (int x : uniq) std::cout &lt;&lt; x &lt;&lt; " ";        // 1 3 5
+    std::cout &lt;&lt; "\n";
+    return 0;
+}</code></pre>
+      </figure>
+
+      <div class="output">size = 3
+1 2 3
+contains(2) = 1
+去重后: 1 3 5</div>
+    </section>
+
+    <section id="s7">
+      <h2><span class="sec-num">5.7</span>迭代器与 range-for</h2>
+
+      <h3>range-for 的写法与陷阱</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">range_for.cpp</span><span class="tag">可编译</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;iostream&gt;
+#include &lt;vector&gt;
+#include &lt;string&gt;
+
+int main() {
+    std::vector&lt;int&gt; v{1, 2, 3};
+
+    // ❌ 想修改但忘了 &amp;，改的是副本
+    for (auto x : v) x *= 2;
+    for (int x : v) std::cout &lt;&lt; x &lt;&lt; " ";    // 1 2 3，没变
+    std::cout &lt;&lt; "\n";
+
+    // ✅ 加引用才能改
+    for (auto&amp; x : v) x *= 2;
+    for (int x : v) std::cout &lt;&lt; x &lt;&lt; " ";    // 2 4 6
+    std::cout &lt;&lt; "\n";
+
+    // ✅ 只读且不拷贝（大对象必须这样）
+    std::vector&lt;std::string&gt; words{"aa", "bbb"};
+    for (const auto&amp; w : words) {
+        std::cout &lt;&lt; w &lt;&lt; "(" &lt;&lt; w.size() &lt;&lt; ") ";
+    }
+    std::cout &lt;&lt; "\n";
+    return 0;
+}</code></pre>
+      </figure>
+
+      <div class="output">1 2 3
+2 4 6
+aa(2) bbb(3)</div>
+
+      <div class="warn">
+        <div class="hd">range-for 里不要修改容器大小</div>
+        <p>在 range-for 里 <code>push_back</code> 或 <code>erase</code> 是未定义行为，因为内部的迭代器会失效。</p>
+      </div>
+
+      <h3>其他遍历辅助</h3>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>写法</th><th>用途</th></tr></thead>
+          <tbody>
+            <tr><td><code>for (const auto&amp; x : v)</code></td><td>只读遍历（默认选择）</td></tr>
+            <tr><td><code>for (auto&amp; x : v)</code></td><td>需要修改元素</td></tr>
+            <tr><td><code>for (auto it = v.begin(); it != v.end(); ++it)</code></td><td>需要迭代器本身（erase、取下标）</td></tr>
+            <tr><td><code>for (std::size_t i = 0; i &lt; v.size(); ++i)</code></td><td>需要下标，或要倒序</td></tr>
+            <tr><td><code>for (auto it = v.rbegin(); it != v.rend(); ++it)</code></td><td>倒序遍历</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="s8">
+      <h2><span class="sec-num">5.8</span>算法库</h2>
+
+      <p><code>&lt;algorithm&gt;</code> 里有上百个算法，掌握这 10 个就能覆盖 90% 场景。它们都通过「迭代器范围」操作容器，所以对 vector、array、list 通用。</p>
+
+      <figure class="code">
+        <figcaption><span class="code-file">algo_demo.cpp</span><span class="tag">可编译</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;iostream&gt;
+#include &lt;vector&gt;
+#include &lt;algorithm&gt;
+#include &lt;numeric&gt;
+
+void print(const std::vector&lt;int&gt;&amp; v) {
+    for (int x : v) std::cout &lt;&lt; x &lt;&lt; " ";
+    std::cout &lt;&lt; "\n";
+}
+
+int main() {
+    std::vector&lt;int&gt; v{5, 2, 8, 1, 9, 3};
+
+    // 1. 排序（默认升序）
+    std::sort(v.begin(), v.end());
+    std::cout &lt;&lt; "sort:        "; print(v);           // 1 2 3 5 8 9
+
+    // 2. 降序：用 greater
+    std::sort(v.begin(), v.end(), std::greater&lt;int&gt;());
+    std::cout &lt;&lt; "sort desc:   "; print(v);           // 9 8 5 3 2 1
+
+    // 3. 查找
+    auto it = std::find(v.begin(), v.end(), 8);
+    std::cout &lt;&lt; "find(8) 位置: " &lt;&lt; (it - v.begin()) &lt;&lt; "\n";
+
+    // 4. 计数
+    std::cout &lt;&lt; "count(>5):   " &lt;&lt; std::count_if(v.begin(), v.end(),
+                                                   [](int x) { return x &gt; 5; }) &lt;&lt; "\n";
+
+    // 5. 求和（注意初值类型，用 0LL 防溢出）
+    std::cout &lt;&lt; "accumulate:  " &lt;&lt; std::accumulate(v.begin(), v.end(), 0LL) &lt;&lt; "\n";
+
+    // 6. 最大/最小
+    std::cout &lt;&lt; "max: " &lt;&lt; *std::max_element(v.begin(), v.end())
+              &lt;&lt; " min: " &lt;&lt; *std::min_element(v.begin(), v.end()) &lt;&lt; "\n";
+
+    // 7. 变换（原地每个元素乘 2）
+    std::transform(v.begin(), v.end(), v.begin(), [](int x) { return x * 2; });
+    std::cout &lt;&lt; "transform:   "; print(v);
+
+    // 8. 反转
+    std::reverse(v.begin(), v.end());
+    std::cout &lt;&lt; "reverse:     "; print(v);
+
+    // 9. 是否有序
+    std::cout &lt;&lt; "is_sorted:   " &lt;&lt; std::is_sorted(v.begin(), v.end()) &lt;&lt; "\n";
+
+    // 10. 去重（必须先排序）
+    std::vector&lt;int&gt; dup{1, 1, 2, 3, 3, 3, 4};
+    auto last = std::unique(dup.begin(), dup.end());
+    dup.erase(last, dup.end());
+    std::cout &lt;&lt; "unique:      "; print(dup);          // 1 2 3 4
+    return 0;
+}</code></pre>
+      </figure>
+
+      <div class="output">sort:        1 2 3 5 8 9
+sort desc:   9 8 5 3 2 1
+find(8) 位置: 1
+count(>5):   3
+accumulate:  28
+max: 9 min: 1
+transform:   18 16 10 6 4 2
+reverse:     2 4 6 10 16 18
+is_sorted:   0
+unique:      1 2 3 4</div>
+
+      <h3>erase-remove 惯用法</h3>
+
+      <p>「删除所有满足条件的元素」在 C++ 里有个固定套路，因为它和 <code>erase</code> 的函数签名不匹配：</p>
+
+      <figure class="code">
+        <figcaption><span class="code-file">erase_remove.cpp</span><span class="tag">可编译</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;iostream&gt;
+#include &lt;vector&gt;
+#include &lt;algorithm&gt;
+
+int main() {
+    std::vector&lt;int&gt; v{1, 2, 3, 4, 5, 6, 7, 8};
+
+    // 删除所有偶数
+    auto new_end = std::remove_if(v.begin(), v.end(),
+                                  [](int x) { return x % 2 == 0; });
+    // 此时 v 变成 {1, 3, 5, 7, ?, ?, ?, ?}，new_end 指向第一个"废弃"位置
+    std::cout &lt;&lt; "remove_if 后 size = " &lt;&lt; v.size() &lt;&lt; "\n";   // 还是 8
+    v.erase(new_end, v.end());                                  // 真正删除
+    std::cout &lt;&lt; "erase 后 size = " &lt;&lt; v.size() &lt;&lt; "\n";       // 4
+
+    for (int x : v) std::cout &lt;&lt; x &lt;&lt; " ";                     // 1 3 5 7
+    std::cout &lt;&lt; "\n";
+
+    // 简化写法（C++20 有 std::erase_if，一行搞定）
+    // std::erase_if(v, [](int x) { return x % 2 == 0; });
+    return 0;
+}</code></pre>
+      </figure>
+
+      <div class="output">remove_if 后 size = 8
+erase 后 size = 4
+1 3 5 7</div>
+
+      <div class="note">
+        <div class="hd">为什么 remove 不改 size</div>
+        <p><code>std::remove_if</code> 只做「把保留的元素往前挪」，它不知道容器的 size 概念（它只拿到两个迭代器）。所以必须配合 <code>erase</code> 才能真正缩小容器。这个设计是因为算法库要通用——它对裸数组也要能工作。</p>
+        <p>记住这个组合：<code>v.erase(std::remove_if(v.begin(), v.end(), pred), v.end());</code></p>
+      </div>
+
+      <h3>自定义排序</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">custom_sort.cpp</span><span class="tag">可编译</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;iostream&gt;
+#include &lt;vector&gt;
+#include &lt;algorithm&gt;
+#include &lt;string&gt;
+#include &lt;tuple&gt;
+
+struct Student {
+    std::string name;
+    int score;
+    int age;
+};
+
+int main() {
+    std::vector&lt;Student&gt; ss{
+        {"alice", 90, 20},
+        {"bob",   95, 19},
+        {"carol", 90, 18},
+    };
+
+    // 规则：分数降序，分数相同按年龄升序
+    std::sort(ss.begin(), ss.end(), [](const Student&amp; a, const Student&amp; b) {
+        if (a.score != b.score) return a.score &gt; b.score;   // 降序
+        return a.age &lt; b.age;                                // 升序
+    });
+
+    for (const auto&amp; s : ss) {
+        std::cout &lt;&lt; s.name &lt;&lt; " " &lt;&lt; s.score &lt;&lt; " " &lt;&lt; s.age &lt;&lt; "\n";
+    }
+
+    // 技巧：用 std::tie 做多关键字比较（更简洁）
+    std::sort(ss.begin(), ss.end(), [](const Student&amp; a, const Student&amp; b) {
+        return std::tie(b.score, a.age) &lt; std::tie(a.score, b.age);
+    });
+    std::cout &lt;&lt; "--- tie 版本 ---\n";
+    for (const auto&amp; s : ss) {
+        std::cout &lt;&lt; s.name &lt;&lt; " " &lt;&lt; s.score &lt;&lt; " " &lt;&lt; s.age &lt;&lt; "\n";
+    }
+    return 0;
+}</code></pre>
+      </figure>
+
+      <div class="output">bob 95 19
+carol 90 18
+alice 90 20
+--- tie 版本 ---
+bob 95 19
+carol 90 18
+alice 90 20</div>
+
+      <p><code>std::tie</code> 的技巧有点绕（为了同时实现「score 降序、age 升序」，要把 a、b 的位置交叉），新手用第一种 if-else 写法更不容易错。</p>
+    </section>
+
+    <section id="s9">
+      <h2><span class="sec-num">5.9</span>lambda 进阶</h2>
+
+      <h3>捕获列表的四种写法</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">lambda_capture.cpp</span><span class="tag">可编译</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;iostream&gt;
+#include &lt;vector&gt;
+#include &lt;algorithm&gt;
+
+int main() {
+    int a = 1, b = 2, c = 3;
+
+    auto f1 = []() { return 0; };                 // 不捕获
+    auto f2 = [a]() { return a; };                // 按值捕获 a（拷贝一份，之后 a 变了也不影响）
+    auto f3 = [&amp;a]() { return a; };               // 按引用捕获
+    auto f4 = [=]() { return a + b + c; };        // 按值捕获所有用到的变量
+    auto f5 = [&amp;]() { return a + b + c; };        // 按引用捕获所有
+    auto f6 = [=, &amp;a]() { return a + b; };        // 默认按值，a 按引用（推荐组合）
+
+    a = 100;
+    std::cout &lt;&lt; "f2() = " &lt;&lt; f2() &lt;&lt; "\n";         // 1（捕获时的快照）
+    std::cout &lt;&lt; "f3() = " &lt;&lt; f3() &lt;&lt; "\n";         // 100（实时的值）
+    std::cout &lt;&lt; "f4() = " &lt;&lt; f4() &lt;&lt; "\n";         // 102
+    std::cout &lt;&lt; "f6() = " &lt;&lt; f6() &lt;&lt; "\n";         // 102
+    return 0;
+}</code></pre>
+      </figure>
+
+      <div class="output">f2() = 1
+f3() = 100
+f4() = 102
+f6() = 102</div>
+
+      <div class="danger">
+        <div class="hd">按引用捕获 + 异步/延迟使用 = 悬垂引用</div>
+        <p>如果 lambda 被保存下来（比如塞进回调队列），而它按引用捕获的局部变量已经出了作用域，那是悬垂引用，调用时崩溃。</p>
+        <p><strong>规则：lambda 只在当前作用域内立即使用，可以按引用捕获；要传出去，必须按值捕获。</strong></p>
+      </div>
+
+      <h3>mutable 与返回值类型</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">lambda_more.cpp</span><span class="tag">可编译</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;iostream&gt;
+#include &lt;vector&gt;
+
+int main() {
+    // 按值捕获的变量默认是 const 的，想改要加 mutable
+    int count = 0;
+    auto counter = [count]() mutable {
+        ++count;                       // 改的是副本
+        return count;
+    };
+    std::cout &lt;&lt; counter() &lt;&lt; " " &lt;&lt; counter() &lt;&lt; "\n";   // 1 2
+    std::cout &lt;&lt; "外面的 count = " &lt;&lt; count &lt;&lt; "\n";      // 0
+
+    // 显式指定返回类型
+    auto divide = [](double x, double y) -&gt; double {
+        if (y == 0) return 0.0;
+        return x / y;
+    };
+    std::cout &lt;&lt; divide(10, 4) &lt;&lt; "\n";    // 2.5
+    return 0;
+}</code></pre>
+      </figure>
+
+      <div class="output">1 2
+外面的 count = 0
+2.5</div>
+
+      <p><code>mutable</code> 的 lambda 有自己的「成员变量」（就是按值捕获的副本），每次调用状态会累积。这在需要「有状态的函数」时有用，但要注意它和外面的变量完全是两回事。</p>
+    </section>
+
+    <section id="s10">
+      <h2><span class="sec-num">5.10</span>pair / tuple / optional</h2>
+
+      <h3>pair：两个值打包</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">pair_demo.cpp</span><span class="tag">可编译</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;iostream&gt;
+#include &lt;utility&gt;
+#include &lt;vector&gt;
+#include &lt;algorithm&gt;
+
+int main() {
+    std::pair&lt;std::string, int&gt; p("alice", 90);
+    std::cout &lt;&lt; p.first &lt;&lt; " " &lt;&lt; p.second &lt;&lt; "\n";
+
+    p = std::make_pair("bob", 85);
+    std::cout &lt;&lt; p.first &lt;&lt; " " &lt;&lt; p.second &lt;&lt; "\n";
+
+    // pair 自带字典序比较：先比 first，再比 second
+    std::vector&lt;std::pair&lt;int, std::string&gt;&gt; v{{2, "b"}, {1, "a"}, {2, "a"}};
+    std::sort(v.begin(), v.end());
+    for (const auto&amp; kv : v) std::cout &lt;&lt; "(" &lt;&lt; kv.first &lt;&lt; "," &lt;&lt; kv.second &lt;&lt; ") ";
+    std::cout &lt;&lt; "\n";      // (1,a) (2,a) (2,b)
+    return 0;
+}</code></pre>
+      </figure>
+
+      <div class="output">alice 90
+bob 85
+(1,a) (2,a) (2,b)</div>
+
+      <h3>tuple：任意多个值</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">tuple_demo.cpp</span><span class="tag">可编译</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;iostream&gt;
+#include &lt;tuple&gt;
+#include &lt;string&gt;
+
+// 返回多个值：比"输出参数"更清晰
+std::tuple&lt;int, int, double&gt; analyze(int a, int b) {
+    return {std::min(a, b), std::max(a, b), (a + b) / 2.0};
+}
+
+int main() {
+    auto [mn, mx, avg] = analyze(3, 7);          // C++17 结构化绑定
+    std::cout &lt;&lt; "min=" &lt;&lt; mn &lt;&lt; " max=" &lt;&lt; mx &lt;&lt; " avg=" &lt;&lt; avg &lt;&lt; "\n";
+
+    std::tuple&lt;std::string, int, double&gt; t{"alice", 20, 1.65};
+    std::cout &lt;&lt; std::get&lt;0&gt;(t) &lt;&lt; " " &lt;&lt; std::get&lt;1&gt;(t) &lt;&lt; "\n";
+    return 0;
+}</code></pre>
+      </figure>
+
+      <div class="output">min=3 max=7 avg=5
+alice 20</div>
+
+      <h3>optional：可能"没有值"（C++17）</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">optional_demo.cpp</span><span class="tag">可编译</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;iostream&gt;
+#include &lt;optional&gt;
+#include &lt;vector&gt;
+#include &lt;string&gt;
+
+// 找不到就返回"空"，而不是返回 -1 这种魔法值
+std::optional&lt;int&gt; find_index(const std::vector&lt;int&gt;&amp; v, int target) {
+    for (std::size_t i = 0; i &lt; v.size(); ++i) {
+        if (v[i] == target) return static_cast&lt;int&gt;(i);
+    }
+    return std::nullopt;
+}
+
+int main() {
+    std::vector&lt;int&gt; v{10, 20, 30};
+
+    if (auto idx = find_index(v, 20)) {           // 有值时为 true
+        std::cout &lt;&lt; "找到，下标 " &lt;&lt; *idx &lt;&lt; "\n";
+    }
+
+    if (!find_index(v, 99)) {
+        std::cout &lt;&lt; "99 不存在\n";
+    }
+
+    // 提供默认值
+    int i = find_index(v, 99).value_or(-1);
+    std::cout &lt;&lt; "value_or: " &lt;&lt; i &lt;&lt; "\n";
+    return 0;
+}</code></pre>
+      </figure>
+
+      <div class="output">找到，下标 1
+99 不存在
+value_or: -1</div>
+
+      <div class="tip">
+        <div class="hd">optional 解决了什么</div>
+        <p>以前「查找失败」只能返回 <code>-1</code> 或 <code>end()</code> 这种魔法值，调用方容易忘记检查。<code>optional</code> 把「可能没有」变成<strong>类型的一部分</strong>，编译器会提醒你要处理空的情况。</p>
+        <p>这是 AI Infra 里常用的模式——比如「在 KV cache 里找某个 block」可能找到也可能没有。</p>
+      </div>
+    </section>
+
+    <section id="s11">
+      <h2><span class="sec-num">5.11</span>实战：词频统计与 TopK</h2>
+
+      <p>把本章知识串起来做一个真实的小工具：读入一段文本，统计每个单词出现次数，输出出现最多的前 K 个。</p>
+
+      <figure class="code">
+        <figcaption><span class="code-file">word_count.cpp</span><span class="tag">可编译</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;iostream&gt;
+#include &lt;string&gt;
+#include &lt;vector&gt;
+#include &lt;unordered_map&gt;
+#include &lt;algorithm&gt;
+#include &lt;sstream&gt;
+
+int main() {
+    const std::string text =
+        "the quick brown fox jumps over the lazy dog "
+        "the dog barks and the fox runs";
+
+    // ① 用 istringstream 按单词切分（自动按空白分割）
+    std::unordered_map&lt;std::string, int&gt; freq;
+    std::istringstream iss(text);
+    std::string word;
+    while (iss &gt;&gt; word) {
+        ++freq[word];                     // 计数：不存在则创建并从 0 开始
+    }
+
+    std::cout &lt;&lt; "不同单词数: " &lt;&lt; freq.size() &lt;&lt; "\n";
+
+    // ② 转成 vector 才能排序（map 不能直接按 value 排序）
+    std::vector&lt;std::pair&lt;std::string, int&gt;&gt; items(freq.begin(), freq.end());
+
+    // ③ 按次数降序，次数相同按字母升序
+    std::sort(items.begin(), items.end(),
+              [](const auto&amp; a, const auto&amp; b) {
+                  if (a.second != b.second) return a.second &gt; b.second;
+                  return a.first &lt; b.first;
+              });
+
+    // ④ 输出 TopK
+    const std::size_t k = 5;
+    std::cout &lt;&lt; "Top " &lt;&lt; k &lt;&lt; ":\n";
+    for (std::size_t i = 0; i &lt; k &amp;&amp; i &lt; items.size(); ++i) {
+        std::cout &lt;&lt; "  " &lt;&lt; i + 1 &lt;&lt; ". " &lt;&lt; items[i].first
+                  &lt;&lt; " × " &lt;&lt; items[i].second &lt;&lt; "\n";
+    }
+    return 0;
+}</code></pre>
+      </figure>
+
+      <div class="output">不同单词数: 11
+Top 5:
+  1. the    x 4
+  2. dog    x 2
+  3. fox    x 2
+  4. and    x 1
+  5. barks  x 1</div>
+
+      <div class="points">
+        <div class="pt-title">这个小程序用到的知识点</div>
+        <ul>
+          <li><code>istringstream</code> 把字符串当输入流，按空格切词</li>
+          <li><code>unordered_map</code> 做计数（O(1) 均摊）</li>
+          <li><code>++freq[word]</code> 的写法：不存在时创建并初始化为 0，然后 +1</li>
+          <li>「map 按 value 排序」必须先转 vector（因为 map 的迭代器是 const 的）</li>
+          <li>lambda 里用 <code>if-else</code> 实现多关键字排序</li>
+          <li><code>const auto&amp;</code> 在 lambda 参数里避免 pair 拷贝</li>
+        </ul>
+      </div>
+    </section>
+
+    <section id="ex">
+      <h2><span class="sec-num">5.12</span>练习（9 题）</h2>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv">入门</span>第 1 题：vector 基础操作</div>
+        <div class="ex-body">
+          <p>读入 <code>n</code> 个整数存入 vector，然后：① 输出所有元素；② 输出最大值和它的下标；③ 用 <code>std::reverse</code> 倒序输出；④ 输出所有大于平均值的元素。</p>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <figure class="code">
+              <figcaption><span class="code-file">ex01.cpp</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>#include &lt;iostream&gt;
+#include &lt;vector&gt;
+#include &lt;algorithm&gt;
+#include &lt;numeric&gt;
+
+int main() {
+    int n = 0;
+    std::cin &gt;&gt; n;
+
+    std::vector&lt;int&gt; v;
+    v.reserve(n);                       // 预分配，避免扩容
+    for (int i = 0; i &lt; n; ++i) {
+        int x = 0;
+        std::cin &gt;&gt; x;
+        v.push_back(x);
+    }
+
+    for (int x : v) std::cout &lt;&lt; x &lt;&lt; " ";
+    std::cout &lt;&lt; "\n";
+
+    auto max_it = std::max_element(v.begin(), v.end());
+    std::cout &lt;&lt; "max=" &lt;&lt; *max_it
+              &lt;&lt; " index=" &lt;&lt; (max_it - v.begin()) &lt;&lt; "\n";
+
+    std::reverse(v.begin(), v.end());
+    for (int x : v) std::cout &lt;&lt; x &lt;&lt; " ";
+    std::cout &lt;&lt; "\n";
+
+    double avg = static_cast&lt;double&gt;(std::accumulate(v.begin(), v.end(), 0LL)) / n;
+    std::cout &lt;&lt; "avg=" &lt;&lt; avg &lt;&lt; " 大于平均: ";
+    for (int x : v) if (x &gt; avg) std::cout &lt;&lt; x &lt;&lt; " ";
+    std::cout &lt;&lt; "\n";
+    return 0;
+}</code></pre>
+            </figure>
+            <p><strong>考点</strong>：<code>max_element</code> 返回迭代器（不是值），要解引用；<code>it - v.begin()</code> 得到下标；<code>accumulate</code> 的初值用 <code>0LL</code> 防止 int 溢出。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv">入门</span>第 2 题：容器选择</div>
+        <div class="ex-body">
+          <p>为下面每个场景选一个容器并说明理由：</p>
+          <ol>
+            <li>读入 100 万个浮点数做求和</li>
+            <li>统计每个单词出现的次数</li>
+            <li>需要不断查询「某个 ID 是否在集合里」，且要求有序输出所有 ID</li>
+            <li>实现一个撤销栈（后进先出）</li>
+            <li>保存一个固定 3×3 的卷积核</li>
+          </ol>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <p><strong>答案</strong>：</p>
+            <ol>
+              <li><code>std::vector&lt;float&gt;</code> —— 连续内存、缓存友好、遍历最快。可以 <code>reserve(1000000)</code>。</li>
+              <li><code>std::unordered_map&lt;std::string, int&gt;</code> —— 纯计数，不需要顺序，哈希 O(1) 比红黑树 O(log n) 快。</li>
+              <li><code>std::set&lt;int&gt;</code> 或 <code>std::map</code> —— 既要判存在又要有序遍历。</li>
+              <li><code>std::stack&lt;T&gt;</code>（底层默认 deque）—— 语义就是 LIFO。</li>
+              <li><code>std::array&lt;float, 9&gt;</code> 或 <code>std::array&lt;std::array&lt;float,3&gt;,3&gt;</code> —— 大小编译期固定，无堆分配。</li>
+            </ol>
+            <p><strong>重要认知</strong>：选容器看的是「访问模式」，不是「数据量」。100 万个元素用 <code>std::list</code> 遍历会比 vector 慢好几倍，尽管它"理论上"插入删除快。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv mid">中等</span>第 3 题：找出所有迭代器失效的 bug</div>
+        <div class="ex-body">
+          <p>下面三段代码都有迭代器/指针失效问题，指出问题并修复。</p>
+          <figure class="code">
+            <figcaption><span class="code-file">buggy.cpp</span><button class="copy" type="button">复制</button></figcaption>
+            <pre><code>// 片段 A
+std::vector&lt;int&gt; v{1, 2, 3};
+int* p = &amp;v[0];
+v.push_back(4);
+std::cout &lt;&lt; *p;
+
+// 片段 B
+for (auto it = v.begin(); it != v.end(); ++it) {
+    if (*it == 2) v.erase(it);
+}
+
+// 片段 C
+for (auto x : v) {
+    if (x == 1) v.push_back(99);
+}</code></pre>
+          </figure>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <p><strong>A</strong>：<code>push_back</code> 可能触发扩容，<code>p</code> 指向的旧内存已释放。<br>
+            修复：用完再 push，或者先 <code>reserve</code> 保证不扩容，或者改用下标 <code>v[0]</code>。</p>
+            <p><strong>B</strong>：<code>erase(it)</code> 之后 <code>it</code> 失效，循环里的 <code>++it</code> 是未定义行为。<br>
+            修复：<code>it = v.erase(it)</code>，且删除分支不要 <code>++it</code>。</p>
+            <p><strong>C</strong>：range-for 内部持有 <code>begin()</code>/<code>end()</code>，<code>push_back</code> 之后它们全部失效，还可能导致死循环（<code>end()</code> 是旧的，永远追不上新元素）。<br>
+            修复：先记录要插入的数量，循环结束后统一插入；或用下标循环并在每轮重新读 <code>v.size()</code>。</p>
+            <figure class="code">
+              <figcaption><span class="code-file">fixed.cpp</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>#include &lt;iostream&gt;
+#include &lt;vector&gt;
+
+int main() {
+    // A 修复：先 reserve，保证不扩容
+    std::vector&lt;int&gt; v{1, 2, 3};
+    v.reserve(10);
+    int* p = &amp;v[0];
+    v.push_back(4);
+    std::cout &lt;&lt; "A: *p = " &lt;&lt; *p &lt;&lt; "\n";        // 1，安全
+
+    // B 修复
+    for (auto it = v.begin(); it != v.end(); ) {
+        if (*it == 2) it = v.erase(it);
+        else ++it;
+    }
+
+    // C 修复：先收集，后插入
+    std::vector&lt;int&gt; extra;
+    for (int x : v) if (x == 1) extra.push_back(99);
+    v.insert(v.end(), extra.begin(), extra.end());
+
+    for (int x : v) std::cout &lt;&lt; x &lt;&lt; " ";
+    std::cout &lt;&lt; "\n";
+    return 0;
+}</code></pre>
+            </figure>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv mid">中等</span>第 4 题：成绩管理系统</div>
+        <div class="ex-body">
+          <p>定义 <code>struct Student { std::string name; int score; }</code>，读入若干学生（名字 + 分数），然后：</p>
+          <ol>
+            <li>按分数降序排序，分数相同按名字升序</li>
+            <li>输出平均分、最高分、最低分</li>
+            <li>输出分数在 90 以上的学生人数</li>
+            <li>把所有低于 60 分的名字收集到一个 <code>std::vector&lt;std::string&gt;</code> 里</li>
+          </ol>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <figure class="code">
+              <figcaption><span class="code-file">ex04.cpp</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>#include &lt;iostream&gt;
+#include &lt;vector&gt;
+#include &lt;string&gt;
+#include &lt;algorithm&gt;
+#include &lt;numeric&gt;
+
+struct Student {
+    std::string name;
+    int score;
+};
+
+int main() {
+    std::vector&lt;Student&gt; ss{
+        {"alice", 92}, {"bob", 55}, {"carol", 78},
+        {"dave", 92}, {"eve", 45}, {"frank", 88},
+    };
+
+    std::sort(ss.begin(), ss.end(), [](const Student&amp; a, const Student&amp; b) {
+        if (a.score != b.score) return a.score &gt; b.score;
+        return a.name &lt; b.name;
+    });
+
+    for (const auto&amp; s : ss) {
+        std::cout &lt;&lt; s.name &lt;&lt; " " &lt;&lt; s.score &lt;&lt; "\n";
+    }
+
+    int total = std::accumulate(ss.begin(), ss.end(), 0,
+                                [](int acc, const Student&amp; s) { return acc + s.score; });
+    double avg = static_cast&lt;double&gt;(total) / ss.size();
+    std::cout &lt;&lt; "avg=" &lt;&lt; avg
+              &lt;&lt; " max=" &lt;&lt; ss.front().score
+              &lt;&lt; " min=" &lt;&lt; ss.back().score &lt;&lt; "\n";   // 已排序，直接取两端
+
+    auto above90 = std::count_if(ss.begin(), ss.end(),
+                                 [](const Student&amp; s) { return s.score &gt; 90; });
+    std::cout &lt;&lt; "90 以上: " &lt;&lt; above90 &lt;&lt; " 人\n";
+
+    std::vector&lt;std::string&gt; failed;
+    for (const auto&amp; s : ss) {
+        if (s.score &lt; 60) failed.push_back(s.name);
+    }
+    std::cout &lt;&lt; "不及格: ";
+    for (const auto&amp; n : failed) std::cout &lt;&lt; n &lt;&lt; " ";
+    std::cout &lt;&lt; "\n";
+    return 0;
+}</code></pre>
+            </figure>
+            <p><strong>考点</strong>：① 多关键字排序；② <code>accumulate</code> 带自定义操作的形式（四个参数）；③ 排序后直接取 <code>front()</code>/<code>back()</code> 拿最值，不必再遍历；④ <code>count_if</code> 统计满足条件的个数。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv mid">中等</span>第 5 题：两数之和</div>
+        <div class="ex-body">
+          <p>给定一个整数数组和一个目标值，找出<strong>两个数</strong>使它们的和等于目标值，输出这两个数的下标（保证只有一组答案）。</p>
+          <p>要求时间复杂度 O(n)。提示：用 <code>unordered_map</code> 记录「已经见过的值 → 下标」。</p>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <figure class="code">
+              <figcaption><span class="code-file">ex05.cpp</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>#include &lt;iostream&gt;
+#include &lt;vector&gt;
+#include &lt;unordered_map&gt;
+
+std::vector&lt;int&gt; two_sum(const std::vector&lt;int&gt;&amp; nums, int target) {
+    std::unordered_map&lt;int, int&gt; seen;         // 值 → 下标
+    for (int i = 0; i &lt; static_cast&lt;int&gt;(nums.size()); ++i) {
+        int need = target - nums[i];
+        auto it = seen.find(need);
+        if (it != seen.end()) {
+            return {it-&gt;second, i};             // 找到了
+        }
+        seen[nums[i]] = i;                     // 记录下来，供后面用
+    }
+    return {};
+}
+
+int main() {
+    std::vector&lt;int&gt; nums{2, 7, 11, 15};
+    auto r = two_sum(nums, 9);
+    if (!r.empty()) {
+        std::cout &lt;&lt; "下标: " &lt;&lt; r[0] &lt;&lt; " + " &lt;&lt; r[1] &lt;&lt; "\n";
+        std::cout &lt;&lt; "值: " &lt;&lt; nums[r[0]] &lt;&lt; " + " &lt;&lt; nums[r[1]] &lt;&lt; "\n";
+    }
+    return 0;
+}</code></pre>
+            </figure>
+            <div class="output">下标: 0 + 1
+值: 2 + 7</div>
+            <p><strong>考点</strong>：用哈希表把「找配对」从 O(n²) 降到 O(n)。这是最经典的「空间换时间」例子，也是理解 <code>unordered_map</code> 价值的最佳案例。</p>
+            <p>注意 <code>need</code> 的查找要在插入当前元素<strong>之前</strong>，否则可能匹配到自己（当 target = 2 * nums[i] 时）。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv hard">较难</span>第 6 题：TopK 的两种实现</div>
+        <div class="ex-body">
+          <p>给定 <code>n</code> 个整数，找出最大的 <code>k</code> 个。要求实现两种方法并比较复杂度：</p>
+          <ol>
+            <li>全排序后取前 k 个：O(n log n)</li>
+            <li>用大小为 k 的小顶堆：O(n log k)</li>
+          </ol>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <figure class="code">
+              <figcaption><span class="code-file">ex06.cpp</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>#include &lt;iostream&gt;
+#include &lt;vector&gt;
+#include &lt;algorithm&gt;
+#include &lt;queue&gt;
+
+// 方法一：全排序
+std::vector&lt;int&gt; topk_sort(std::vector&lt;int&gt; v, int k) {
+    std::sort(v.begin(), v.end(), std::greater&lt;int&gt;());
+    if (k &gt; static_cast&lt;int&gt;(v.size())) k = static_cast&lt;int&gt;(v.size());
+    return std::vector&lt;int&gt;(v.begin(), v.begin() + k);
+}
+
+// 方法二：小顶堆（堆顶是当前 k 个里最小的，来了更大的就替换）
+std::vector&lt;int&gt; topk_heap(const std::vector&lt;int&gt;&amp; v, int k) {
+    std::priority_queue&lt;int, std::vector&lt;int&gt;, std::greater&lt;int&gt;&gt; min_heap;
+
+    for (int x : v) {
+        if (static_cast&lt;int&gt;(min_heap.size()) &lt; k) {
+            min_heap.push(x);
+        } else if (x &gt; min_heap.top()) {
+            min_heap.pop();
+            min_heap.push(x);
+        }
+    }
+
+    std::vector&lt;int&gt; result;
+    while (!min_heap.empty()) {
+        result.push_back(min_heap.top());
+        min_heap.pop();
+    }
+    std::sort(result.begin(), result.end(), std::greater&lt;int&gt;());
+    return result;
+}
+
+int main() {
+    std::vector&lt;int&gt; v{5, 1, 9, 3, 7, 2, 8, 6, 4, 0};
+
+    auto a = topk_sort(v, 3);
+    std::cout &lt;&lt; "排序法: ";
+    for (int x : a) std::cout &lt;&lt; x &lt;&lt; " ";
+    std::cout &lt;&lt; "\n";
+
+    auto b = topk_heap(v, 3);
+    std::cout &lt;&lt; "堆法:   ";
+    for (int x : b) std::cout &lt;&lt; x &lt;&lt; " ";
+    std::cout &lt;&lt; "\n";
+    return 0;
+}</code></pre>
+            </figure>
+            <div class="output">排序法: 9 8 7
+堆法:   9 8 7</div>
+            <p><strong>考点</strong>：① <code>priority_queue</code> 默认是大顶堆，用 <code>std::greater&lt;int&gt;</code> 变成小顶堆；② k 远小于 n 时堆法优势明显（内存 O(k) vs O(n)）；③ 这是「流式处理」的基础——数据源源不断来时，堆法只需要 k 的空间。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv hard">较难</span>第 7 题：用 lambda 组合算法</div>
+        <div class="ex-body">
+          <p>给定一组字符串，完成：① 转成大写；② 过滤掉长度小于 3 的；③ 按长度降序排序；④ 用 " | " 连接成一个字符串输出。</p>
+          <p>要求尽量用算法 + lambda，不写显式 for 循环（第 ④ 步除外）。</p>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <figure class="code">
+              <figcaption><span class="code-file">ex07.cpp</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>#include &lt;iostream&gt;
+#include &lt;vector&gt;
+#include &lt;string&gt;
+#include &lt;algorithm&gt;
+#include &lt;cctype&gt;
+#include &lt;numeric&gt;
+
+int main() {
+    std::vector&lt;std::string&gt; words{"cpp", "is", "a", "powerful", "language", "used", "widely"};
+
+    // ① 转大写
+    std::transform(words.begin(), words.end(), words.begin(),
+                   [](std::string s) {
+                       std::transform(s.begin(), s.end(), s.begin(),
+                                      [](unsigned char c) { return static_cast&lt;char&gt;(std::toupper(c)); });
+                       return s;
+                   });
+
+    // ② 过滤长度 &lt; 3
+    words.erase(std::remove_if(words.begin(), words.end(),
+                               [](const std::string&amp; s) { return s.size() &lt; 3; }),
+                words.end());
+
+    // ③ 按长度降序
+    std::sort(words.begin(), words.end(), [](const std::string&amp; a, const std::string&amp; b) {
+        return a.size() &gt; b.size();
+    });
+
+    // ④ 连接（用 accumulate 也能做，但显式循环最清晰）
+    std::string joined;
+    for (std::size_t i = 0; i &lt; words.size(); ++i) {
+        if (i) joined += " | ";
+        joined += words[i];
+    }
+    std::cout &lt;&lt; joined &lt;&lt; "\n";
+    std::cout &lt;&lt; "共 " &lt;&lt; words.size() &lt;&lt; " 个单词\n";
+    return 0;
+}</code></pre>
+            </figure>
+            <div class="output">POWERFUL | LANGUAGE | WIDELY | USED | CPP
+共 5 个单词</div>
+            <p><strong>考点</strong>：① <code>transform</code> 的输入输出可以是同一个迭代器（原地）；② <code>toupper</code> 必须传 <code>unsigned char</code>——直接传 <code>char</code> 遇到负数（中文/UTF-8 字节）是未定义行为，这是经典坑；③ lambda 的参数用值传递 <code>std::string s</code> 是因为要修改并返回副本。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv hard">较难</span>第 8 题：手写 LRU 缓存</div>
+        <div class="ex-body">
+          <p>实现一个固定容量的 LRU（最近最少使用）缓存，支持 <code>get(key)</code> 和 <code>put(key, value)</code>，两个操作都要求 O(1)。</p>
+          <p>提示：<code>std::list</code> 存访问顺序 + <code>unordered_map</code> 存 key 到 list 迭代器的映射。</p>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <figure class="code">
+              <figcaption><span class="code-file">ex08.cpp</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>#include &lt;iostream&gt;
+#include &lt;list&gt;
+#include &lt;unordered_map&gt;
+#include &lt;optional&gt;
+
+class LRUCache {
+public:
+    explicit LRUCache(int capacity) : cap_(capacity) {}
+
+    std::optional&lt;int&gt; get(int key) {
+        auto it = map_.find(key);
+        if (it == map_.end()) return std::nullopt;
+
+        // 命中：把这个节点移到链表头（最近使用）
+        order_.splice(order_.begin(), order_, it-&gt;second);
+        return it-&gt;second-&gt;second;
+    }
+
+    void put(int key, int value) {
+        auto it = map_.find(key);
+        if (it != map_.end()) {
+            it-&gt;second-&gt;second = value;
+            order_.splice(order_.begin(), order_, it-&gt;second);
+            return;
+        }
+
+        if (static_cast&lt;int&gt;(map_.size()) == cap_) {
+            // 容量满：删掉链表尾部（最久未使用）
+            int old_key = order_.back().first;
+            order_.pop_back();
+            map_.erase(old_key);
+        }
+
+        order_.push_front({key, value});
+        map_[key] = order_.begin();
+    }
+
+private:
+    int cap_;
+    std::list&lt;std::pair&lt;int, int&gt;&gt; order_;                        // 头部最新
+    std::unordered_map&lt;int, std::list&lt;std::pair&lt;int, int&gt;&gt;::iterator&gt; map_;
+};
+
+int main() {
+    LRUCache cache(2);
+
+    cache.put(1, 1);
+    cache.put(2, 2);
+    std::cout &lt;&lt; "get(1) = " &lt;&lt; cache.get(1).value_or(-1) &lt;&lt; "\n";   // 1
+
+    cache.put(3, 3);                                                // 淘汰 key 2
+    std::cout &lt;&lt; "get(2) = " &lt;&lt; cache.get(2).value_or(-1) &lt;&lt; "\n";   // -1（没了）
+
+    cache.put(4, 4);                                                // 淘汰 key 1
+    std::cout &lt;&lt; "get(1) = " &lt;&lt; cache.get(1).value_or(-1) &lt;&lt; "\n";   // -1
+    std::cout &lt;&lt; "get(3) = " &lt;&lt; cache.get(3).value_or(-1) &lt;&lt; "\n";   // 3
+    return 0;
+}</code></pre>
+            </figure>
+            <div class="output">get(1) = 1
+get(2) = -1
+get(1) = -1
+get(3) = 3</div>
+            <p><strong>考点</strong>：① <code>std::list::splice</code> 是 O(1) 把节点移到别处（不拷贝、不重新分配），这是用 list 的唯一正当理由；② map 存迭代器作为「快速定位节点」的索引；③ <code>optional</code> 表达「没找到」。</p>
+            <p><strong>这就是 vLLM 的 KV cache block 管理器的核心思路</strong>——用哈希表和双向链表实现 O(1) 的「最近最少使用淘汰」。学好这题，你看 vLLM 源码会非常亲切。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv hard">较难</span>第 9 题：简易分词统计器</div>
+        <div class="ex-body">
+          <p>读入多行文本（用 <code>std::getline</code>），按非字母数字字符切分，统计词频，输出：① 总词数；② 不同词数；③ 出现次数 &gt;= 2 的词（按次数降序、字母升序）。</p>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <figure class="code">
+              <figcaption><span class="code-file">ex09.cpp</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>#include &lt;iostream&gt;
+#include &lt;string&gt;
+#include &lt;vector&gt;
+#include &lt;unordered_map&gt;
+#include &lt;algorithm&gt;
+#include &lt;cctype&gt;
+
+int main() {
+    std::vector&lt;std::string&gt; lines;
+    std::string line;
+    while (std::getline(std::cin, line)) {
+        if (line.empty()) break;             // 空行结束输入
+        lines.push_back(line);
+    }
+
+    std::unordered_map&lt;std::string, int&gt; freq;
+    long long total = 0;
+
+    for (const auto&amp; l : lines) {
+        std::string cur;
+        for (char ch : l) {
+            if (std::isalnum(static_cast&lt;unsigned char&gt;(ch))) {
+                cur += static_cast&lt;char&gt;(std::tolower(static_cast&lt;unsigned char&gt;(ch)));
+            } else if (!cur.empty()) {
+                ++freq[cur];
+                ++total;
+                cur.clear();
+            }
+        }
+        if (!cur.empty()) {                  // 行末别忘了
+            ++freq[cur];
+            ++total;
+        }
+    }
+
+    std::cout &lt;&lt; "总词数: " &lt;&lt; total &lt;&lt; "\n";
+    std::cout &lt;&lt; "不同词: " &lt;&lt; freq.size() &lt;&lt; "\n";
+
+    std::vector&lt;std::pair&lt;std::string, int&gt;&gt; items(freq.begin(), freq.end());
+    std::sort(items.begin(), items.end(), [](const auto&amp; a, const auto&amp; b) {
+        if (a.second != b.second) return a.second &gt; b.second;
+        return a.first &lt; b.first;
+    });
+
+    std::cout &lt;&lt; "出现 >= 2 次:\n";
+    for (const auto&amp; kv : items) {
+        if (kv.second &lt; 2) break;            // 已排序，后面都更小
+        std::cout &lt;&lt; "  " &lt;&lt; kv.first &lt;&lt; " × " &lt;&lt; kv.second &lt;&lt; "\n";
+    }
+    return 0;
+}</code></pre>
+            </figure>
+            <p><strong>考点</strong>：① <code>getline</code> 读整行（含空格）；② 字符分类函数必须传 <code>unsigned char</code>，否则遇到非 ASCII 字节是未定义行为；③ 行末最后一个词容易漏；④ 排序后可以提前 <code>break</code> 剪枝。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="note">
+        <div class="hd">本章通过标准</div>
+        <p>能说出 vector 的 size 和 capacity 的区别、扩容时会发生什么；能判断哪些操作会让迭代器失效；<br>
+        熟练使用 <code>sort</code>、<code>find</code>、<code>count_if</code>、<code>accumulate</code>、<code>remove_if</code>；能选对容器（vector / map / unordered_map / set）；<br>
+        独立完成第 5 题和第 8 题。</p>
+      </div>
+
+      <div class="pager">
+        <a href="./ch04-oop.html">
+          <span class="dir">← 上一章</span>
+          <span class="ttl">第 4 章 · 类与对象</span>
+        </a>
+        <a class="next" href="./ch06-modern.html">
+          <span class="dir">下一章 →</span>
+          <span class="ttl">第 6 章 · 现代 C++</span>
+        </a>
+      </div>
+    </section>
+
+  </main>
+</div>
+
+<footer class="page-foot">
+  C++ 快速入门 · 第 5 章 · 配套源码 <code>code/ch05_stl.cpp</code>
+</footer>
+
+<script src="./assets/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,1710 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>第 6 章 · 现代 C++</title>
+<link rel="stylesheet" href="./assets/style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="brand" href="./index.html"><span class="dot"></span>C++ 快速入门</a>
+    <nav class="topnav">
+      <a href="./index.html">首页</a>
+      <a href="./ch01-basics.html">1 基础</a>
+      <a href="./ch02-functions.html">2 函数</a>
+      <a href="./ch03-memory.html">3 内存</a>
+      <a href="./ch04-oop.html">4 对象</a>
+      <a href="./ch05-stl.html">5 STL</a>
+      <a href="./ch06-modern.html" class="on">6 现代</a>
+      <a href="./ch07-engineering.html">7 工程</a>
+    </nav>
+  </div>
+</header>
+
+<div class="hero">
+  <div class="kicker">Chapter 06</div>
+  <h1>现代 C++：<span class="grad">不写 new/delete，也能管好内存</span></h1>
+  <p class="lede">
+    第 3 章你见识了手动 <code>new</code>/<code>delete</code> 的三大灾难，第 4 章写了一大堆拷贝控制函数。
+    这一章讲 C++11 之后的标准答案：<strong>智能指针让内存管理自动化，移动语义让大对象传递零开销</strong>。
+    学完这章，你写的代码就能和主流开源项目一个水平。
+  </p>
+  <div class="meta-line">
+    <span>· 预计用时 4～5 小时</span>
+    <span>· 练习 9 题</span>
+    <span>· 配套源码 code/ch06_modern.cpp</span>
+  </div>
+</div>
+
+<div class="layout">
+
+  <aside class="toc">
+    <div class="toc-title">本章目录</div>
+    <a href="#s1">6.1 现代 C++ 解决了什么</a>
+    <a href="#s2">6.2 unique_ptr：独占所有权</a>
+    <a href="#s3">6.3 shared_ptr 与循环引用</a>
+    <a href="#s4">6.4 左值、右值与移动语义</a>
+    <a href="#s5">6.5 move 到底做了什么</a>
+    <a href="#s6">6.6 返回值优化 RVO</a>
+    <a href="#s7">6.7 模板入门</a>
+    <a href="#s8">6.8 模板进阶：特化与 constexpr if</a>
+    <a href="#s9">6.9 auto / decltype / 结构化绑定</a>
+    <a href="#s10">6.10 异常处理</a>
+    <a href="#s11">6.11 现代特性速查</a>
+    <a href="#ex">6.12 练习（9 题）</a>
+  </aside>
+
+  <main>
+
+    <section id="s1">
+      <h2><span class="sec-num">6.1</span>现代 C++ 解决了什么</h2>
+
+      <p>「现代 C++」通常指 C++11 及之后的标准。它针对性地解决了老 C++ 的三个最大痛点：</p>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>老问题</th><th>现代解法</th><th>效果</th></tr></thead>
+          <tbody>
+            <tr><td>手动 new/delete 忘释放 → 泄漏</td><td>智能指针 <code>unique_ptr</code></td><td>编译期保证释放</td></tr>
+            <tr><td>大对象传参/返回要深拷贝 → 慢</td><td>移动语义 + RVO</td><td>零拷贝转移</td></tr>
+            <tr><td>写一份代码适配多种类型 → 重复</td><td>模板</td><td>一份代码适配所有类型</td></tr>
+            <tr><td>用返回码报错 → 容易忽略</td><td>异常</td><td>无法被静默忽略</td></tr>
+            <tr><td>类型名又长又难写</td><td><code>auto</code></td><td>不用手写</td></tr>
+            <tr><td>运行时才算常量 → 浪费</td><td><code>constexpr</code></td><td>编译期算好</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="note">
+        <div class="hd">本章的编译要求</div>
+        <p>你的 g++ 10.3 完整支持 C++17。编译时记得加 <code>-std=c++17</code>，否则 <code>std::optional</code>、<code>if constexpr</code>、结构化绑定都用不了。</p>
+      </div>
+    </section>
+
+    <section id="s2">
+      <h2><span class="sec-num">6.2</span>unique_ptr：独占所有权</h2>
+
+      <p><code>std::unique_ptr</code> 是最常用的智能指针。它的语义非常清晰：<strong>这块内存只属于我，我死了它就跟着死</strong>。</p>
+
+      <figure class="code">
+        <figcaption><span class="code-file">unique_ptr_basic.cpp</span><span class="tag">可编译</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;iostream&gt;
+#include &lt;memory&gt;
+#include &lt;string&gt;
+
+class Tensor {
+public:
+    explicit Tensor(int n) : n_(n), data_(new float[n]()) {
+        std::cout &lt;&lt; "  [构造] Tensor(" &lt;&lt; n &lt;&lt; ")\n";
+    }
+    ~Tensor() {
+        delete[] data_;
+        std::cout &lt;&lt; "  [析构] Tensor(" &lt;&lt; n_ &lt;&lt; ")\n";
+    }
+    void fill(float v) { for (int i = 0; i &lt; n_; ++i) data_[i] = v; }
+    float first() const { return data_[0]; }
+
+private:
+    int n_;
+    float* data_;
+};
+
+int main() {
+    std::cout &lt;&lt; "方式一：make_unique（推荐）\n";
+    {
+        auto t = std::make_unique&lt;Tensor&gt;(1024);
+        t-&gt;fill(1.5f);
+        std::cout &lt;&lt; "  first = " &lt;&lt; t-&gt;first() &lt;&lt; "\n";
+    }                                    // 自动 delete，无需手写
+
+    std::cout &lt;&lt; "方式二：直接构造\n";
+    {
+        std::unique_ptr&lt;Tensor&gt; t(new Tensor(512));
+    }
+
+    std::cout &lt;&lt; "方式三：数组\n";
+    {
+        auto arr = std::make_unique&lt;int[]&gt;(5);      // C++14
+        arr[0] = 42;
+        std::cout &lt;&lt; "  arr[0] = " &lt;&lt; arr[0] &lt;&lt; "\n";
+    }                                    // 自动 delete[]（注意是 []！）
+
+    std::cout &lt;&lt; "结束\n";
+    return 0;
+}</code></pre>
+      </figure>
+
+      <div class="output">方式一：make_unique（推荐）
+  [构造] Tensor(1024)
+  first = 1.5
+  [析构] Tensor(1024)
+方式二：直接构造
+  [构造] Tensor(512)
+  [析构] Tensor(512)
+方式三：数组
+  arr[0] = 42
+结束</div>
+
+      <h3>为什么 unique_ptr 不能拷贝，只能移动</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">unique_ptr_move.cpp</span><span class="tag">可编译</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;iostream&gt;
+#include &lt;memory&gt;
+#include &lt;vector&gt;
+
+int main() {
+    auto a = std::make_unique&lt;int&gt;(42);
+
+    // auto b = a;                  // 编译错误！unique_ptr 禁止拷贝
+    auto b = std::move(a);          // 正确：转移所有权，a 变成 nullptr
+
+    std::cout &lt;&lt; "b = " &lt;&lt; *b &lt;&lt; "\n";
+    std::cout &lt;&lt; "a 是否为空: " &lt;&lt; (a == nullptr) &lt;&lt; "\n";   // 1
+
+    // 放进容器：必须用 std::move
+    std::vector&lt;std::unique_ptr&lt;int&gt;&gt; v;
+    v.push_back(std::move(b));
+    v.push_back(std::make_unique&lt;int&gt;(7));
+
+    for (const auto&amp; p : v) std::cout &lt;&lt; *p &lt;&lt; " ";
+    std::cout &lt;&lt; "\n";
+    return 0;
+}</code></pre>
+      </figure>
+
+      <div class="output">b = 42
+a 是否为空: 1
+42 7</div>
+
+      <div class="tip">
+        <div class="hd">unique_ptr 的四个要点</div>
+        <ol>
+          <li><strong>零运行时开销</strong>：大小和一个裸指针完全相同（8 字节），所有检查都在编译期。</li>
+          <li><strong>禁止拷贝</strong>，只能 <code>std::move</code> 转移。这保证「一块内存只有一个主人」，从根本上消灭 double free。</li>
+          <li><strong>优先用 <code>std::make_unique&lt;T&gt;(args)</code></strong>，而不是 <code>unique_ptr&lt;T&gt;(new T(args))</code>。前者更简洁、更安全（异常安全）。</li>
+          <li><strong>支持自定义删除器</strong>：能管理文件句柄、CUDA 显存等非内存资源（见下面）。</li>
+        </ol>
+      </div>
+
+      <h3>用 unique_ptr 管理 CUDA 显存</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">unique_custom_deleter.cpp</span><span class="tag">示意（需要 CUDA 才能真跑）</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;cstdlib&gt;
+#include &lt;iostream&gt;
+#include &lt;memory&gt;
+
+// 自定义删除器：教 unique_ptr "怎么释放这块资源"
+struct GpuDeleter {
+    void operator()(float* p) const {
+        // 真实场景：cudaFree(p);
+        std::cout &lt;&lt; "  释放显存 " &lt;&lt; p &lt;&lt; "\n";
+        std::free(p);
+    }
+};
+
+int main() {
+    // 申请 1M 个 float（真实场景是 cudaMalloc）
+    float* raw = static_cast&lt;float*&gt;(std::malloc(1024 * 1024 * sizeof(float)));
+    {
+        std::unique_ptr&lt;float, GpuDeleter&gt; gpu_buf(raw);
+        std::cout &lt;&lt; "显存已接管: " &lt;&lt; gpu_buf.get() &lt;&lt; "\n";
+    }                                    // 自动调用 GpuDeleter
+    std::cout &lt;&lt; "作用域结束\n";
+    return 0;
+}</code></pre>
+      </figure>
+
+      <div class="output">显存已接管: 0x14b16b0
+  释放显存 0x14b16b0
+作用域结束</div>
+
+      <p>这套模板在真实项目里非常常见：<code>std::unique_ptr&lt;float, CudaDeleter&gt;</code> 就能让 CUDA 显存享受 RAII 待遇，再也不会因为提前 return 而泄漏。</p>
+    </section>
+
+    <section id="s3">
+      <h2><span class="sec-num">6.3</span>shared_ptr 与循环引用</h2>
+
+      <p><code>shared_ptr</code> 用于「多个对象共享同一块内存」的场景。它内部有<strong>引用计数</strong>，最后一个持有者销毁时才真正释放。</p>
+
+      <figure class="code">
+        <figcaption><span class="code-file">shared_ptr_basic.cpp</span><span class="tag">可编译</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;iostream&gt;
+#include &lt;memory&gt;
+
+class Resource {
+public:
+    explicit Resource(int id) : id_(id) { std::cout &lt;&lt; "  [构造] #" &lt;&lt; id_ &lt;&lt; "\n"; }
+    ~Resource() { std::cout &lt;&lt; "  [析构] #" &lt;&lt; id_ &lt;&lt; "\n"; }
+    int id() const { return id_; }
+private:
+    int id_;
+};
+
+int main() {
+    auto p1 = std::make_shared&lt;Resource&gt;(1);
+    std::cout &lt;&lt; "引用计数: " &lt;&lt; p1.use_count() &lt;&lt; "\n";       // 1
+
+    {
+        auto p2 = p1;                    // 拷贝：计数 +1
+        std::cout &lt;&lt; "引用计数: " &lt;&lt; p1.use_count() &lt;&lt; "\n";   // 2
+        std::cout &lt;&lt; "p2-&gt;id() = " &lt;&lt; p2-&gt;id() &lt;&lt; "\n";
+    }                                    // p2 销毁，计数 -1
+
+    std::cout &lt;&lt; "引用计数: " &lt;&lt; p1.use_count() &lt;&lt; "\n";       // 1
+    std::cout &lt;&lt; "离开 main\n";
+    return 0;                            // p1 销毁，计数归 0，真正释放
+}</code></pre>
+      </figure>
+
+      <div class="output">  [构造] #1
+引用计数: 1
+引用计数: 2
+p2-&gt;id() = 1
+引用计数: 1
+离开 main
+  [析构] #1</div>
+
+      <h3>循环引用：shared_ptr 的唯一陷阱</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">cycle.cpp</span><span class="tag">会泄漏</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;iostream&gt;
+#include &lt;memory&gt;
+
+struct Node {
+    std::string name;
+    std::shared_ptr&lt;Node&gt; next;      // 互相指向 → 循环引用
+    explicit Node(std::string n) : name(std::move(n)) {}
+    ~Node() { std::cout &lt;&lt; "  [析构] " &lt;&lt; name &lt;&lt; "\n"; }
+};
+
+int main() {
+    auto a = std::make_shared&lt;Node&gt;("A");
+    auto b = std::make_shared&lt;Node&gt;("B");
+
+    a-&gt;next = b;
+    b-&gt;next = a;                     // 形成环
+
+    std::cout &lt;&lt; "a 计数: " &lt;&lt; a.use_count() &lt;&lt; "\n";   // 2
+    std::cout &lt;&lt; "b 计数: " &lt;&lt; b.use_count() &lt;&lt; "\n";   // 2
+
+    a.reset();
+    b.reset();
+    std::cout &lt;&lt; "a、b 都 reset 了\n";
+
+    // 结果：两个 Node 都没被析构！计数各剩 1（被对方持有），永远不会到 0
+    std::cout &lt;&lt; "程序结束（注意上面没有析构日志 = 泄漏）\n";
+    return 0;
+}</code></pre>
+      </figure>
+
+      <div class="output">a 计数: 2
+b 计数: 2
+a、b 都 reset 了
+程序结束（注意上面没有析构日志 = 泄漏）</div>
+
+      <h3>用 weak_ptr 打破环</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">weak_ptr.cpp</span><span class="tag">可编译</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;iostream&gt;
+#include &lt;memory&gt;
+#include &lt;string&gt;
+
+struct Node {
+    std::string name;
+    std::shared_ptr&lt;Node&gt; next;      // 强引用：我拥有它
+    std::weak_ptr&lt;Node&gt; prev;        // 弱引用：我只"观察"它，不拥有
+
+    explicit Node(std::string n) : name(std::move(n)) {}
+    ~Node() { std::cout &lt;&lt; "  [析构] " &lt;&lt; name &lt;&lt; "\n"; }
+
+    void show_prev() const {
+        // 弱引用不能直接访问，必须先 lock() 升级成 shared_ptr
+        if (auto p = prev.lock()) {
+            std::cout &lt;&lt; "  " &lt;&lt; name &lt;&lt; " 的前驱是 " &lt;&lt; p-&gt;name &lt;&lt; "\n";
+        } else {
+            std::cout &lt;&lt; "  " &lt;&lt; name &lt;&lt; " 的前驱已销毁\n";
+        }
+    }
+};
+
+int main() {
+    auto a = std::make_shared&lt;Node&gt;("A");
+    auto b = std::make_shared&lt;Node&gt;("B");
+
+    a-&gt;next = b;
+    b-&gt;prev = a;                     // weak，不增加计数
+
+    std::cout &lt;&lt; "a 计数: " &lt;&lt; a.use_count() &lt;&lt; "\n";   // 1（b->prev 是 weak，不计）
+    std::cout &lt;&lt; "b 计数: " &lt;&lt; b.use_count() &lt;&lt; "\n";   // 2（a->next 是 shared）
+
+    b-&gt;show_prev();
+
+    a.reset();
+    std::cout &lt;&lt; "a reset 后\n";
+    b-&gt;show_prev();                  // 前驱已销毁
+    std::cout &lt;&lt; "程序结束\n";
+    return 0;
+}</code></pre>
+      </figure>
+
+      <div class="output">a 计数: 1
+b 计数: 2
+  B 的前驱是 A
+a reset 后
+  [析构] A
+  B 的前驱已销毁
+程序结束</div>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>指针</th><th>语义</th><th>开销</th><th>用在哪</th></tr></thead>
+          <tbody>
+            <tr><td><code>unique_ptr</code></td><td>独占所有权</td><td>0（= 裸指针）</td><td><strong>默认选择</strong>，90% 场景</td></tr>
+            <tr><td><code>shared_ptr</code></td><td>共享所有权（引用计数）</td><td>16 字节 + 原子操作</td><td>确实需要多处共享时</td></tr>
+            <tr><td><code>weak_ptr</code></td><td>观察但不拥有</td><td>16 字节</td><td>打破循环、缓存</td></tr>
+            <tr><td>裸指针 <code>T*</code></td><td>不拥有，只是"看一下"</td><td>0</td><td>函数参数、观察者</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="warn">
+        <div class="hd">不要默认用 shared_ptr</div>
+        <p><code>shared_ptr</code> 有原子操作开销（线程安全计数），并且「所有权不明确」会让代码难维护——谁都可以持有，谁都不会主动释放。</p>
+        <p><strong>选择顺序：栈对象 → <code>unique_ptr</code> → <code>shared_ptr</code></strong>。裸指针只用于「不拥有」的场景，并且最好在文档里写明 <code>// not owned</code>。</p>
+      </div>
+    </section>
+
+    <section id="s4">
+      <h2><span class="sec-num">6.4</span>左值、右值与移动语义</h2>
+
+      <h3>先分清左值和右值</h3>
+
+      <p>最简单的判断方法：<strong>能不能对它取地址（<code>&amp;</code>）</strong>。</p>
+
+      <figure class="code">
+        <figcaption><span class="code-file">lvalue_rvalue.cpp</span><span class="tag">可编译</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;iostream&gt;
+#include &lt;string&gt;
+
+int main() {
+    int a = 10;          // a 是左值（有名字、有固定地址）
+    // int&amp; r1 = 10;     // 错误：10 是右值，不能绑到非 const 引用
+
+    int&amp; r2 = a;         // OK：a 是左值
+    const int&amp; r3 = 10;  // OK：const 引用可以绑右值
+
+    std::string s1 = "hello";
+    std::string s2 = s1;              // s1 是左值 → 拷贝（s1 还能用）
+    std::string s3 = s1 + " world";   // 临时结果是右值 → 可移动
+
+    std::cout &lt;&lt; "s1=" &lt;&lt; s1 &lt;&lt; " s2=" &lt;&lt; s2 &lt;&lt; " s3=" &lt;&lt; s3 &lt;&lt; "\n";
+    return 0;
+}</code></pre>
+      </figure>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th></th><th>左值（lvalue）</th><th>右值（rvalue）</th></tr></thead>
+          <tbody>
+            <tr><td>本质</td><td>有名字、有持久地址</td><td>临时值，马上消失</td></tr>
+            <tr><td>例子</td><td><code>a</code>、<code>v[0]</code>、<code>*p</code>、<code>s1</code></td><td><code>10</code>、<code>a+b</code>、<code>f()</code> 的返回值、字符串字面量</td></tr>
+            <tr><td>能否取地址</td><td>能</td><td>不能</td></tr>
+            <tr><td>生命周期</td><td>作用域结束才消失</td><td>当前语句结束就消失</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>为什么需要移动：一个真实的开销</h3>
+
+      <p>看这个例子。当参数是个百万元素的 vector 时，「拷贝」意味着重新申请 4MB 内存并逐个复制。</p>
+
+      <figure class="code">
+        <figcaption><span class="code-file">copy_cost.cpp</span><span class="tag">可编译</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;iostream&gt;
+#include &lt;vector&gt;
+#include &lt;string&gt;
+
+int main() {
+    std::vector&lt;int&gt; big(1000, 7);
+    std::cout &lt;&lt; "big 的数据地址: " &lt;&lt; (void*)big.data() &lt;&lt; "\n";
+
+    // 拷贝：新申请内存，逐元素复制
+    std::vector&lt;int&gt; copied = big;
+    std::cout &lt;&lt; "copied 地址:    " &lt;&lt; (void*)copied.data() &lt;&lt; "\n";
+
+    // 移动：直接把内部指针"偷"过来，不复制任何元素
+    std::vector&lt;int&gt; moved = std::move(big);
+    std::cout &lt;&lt; "moved 地址:     " &lt;&lt; (void*)moved.data() &lt;&lt; "\n";
+    std::cout &lt;&lt; "big 现在 size = " &lt;&lt; big.size() &lt;&lt; "（已被掏空）\n";
+    return 0;
+}</code></pre>
+      </figure>
+
+      <div class="output">big 的数据地址: 0x1d716b0
+copied 地址:    0x1d72ae0
+moved 地址:     0x1d716b0
+big 现在 size = 0（已被掏空）</div>
+
+      <p><strong>移动后的地址和原来完全一样</strong>——因为根本没有复制数据，只是把「指针 + size + capacity」这三个字段拷给了新对象，然后把原对象的指针置空。<code>big</code> 被掏空了（size 变 0），但它仍然是个合法对象，可以重新赋值使用。</p>
+
+      <div class="note">
+        <div class="hd">比喻：复印 vs 搬家</div>
+        <p><strong>拷贝</strong> = 把整本书复印一份，你手里一本，别人手里一本，两份独立。慢，但两个人都能用。</p>
+        <p><strong>移动</strong> = 把书直接递过去，你手里空了，对方拿到原件。快，但你的那份没了。</p>
+        <p>所以移动只在你「不再需要原对象」时才用——<code>std::move</code> 就是在说「我不要了，拿走吧」。</p>
+      </div>
+    </section>
+
+    <section id="s5">
+      <h2><span class="sec-num">6.5</span>move 到底做了什么</h2>
+
+      <div class="danger">
+        <div class="hd">std::move 不移动任何东西</div>
+        <p>它只是一个<strong>类型转换</strong>：把左值强制转成右值引用，让编译器去选择「移动构造/移动赋值」而不是「拷贝构造/拷贝赋值」。</p>
+        <p>真正干活的是你（或者标准库）写的移动构造函数。</p>
+      </div>
+
+      <figure class="code">
+        <figcaption><span class="code-file">move_impl.cpp</span><span class="tag">可编译</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;iostream&gt;
+#include &lt;cstring&gt;
+
+class Buffer {
+public:
+    explicit Buffer(int n) : n_(n), data_(new char[n]) {
+        std::cout &lt;&lt; "  [构造] n=" &lt;&lt; n_ &lt;&lt; "\n";
+    }
+
+    // 拷贝构造：深拷贝（开销 O(n)）
+    Buffer(const Buffer&amp; other) : n_(other.n_), data_(new char[other.n_]) {
+        std::memcpy(data_, other.data_, n_);
+        std::cout &lt;&lt; "  [拷贝构造] 复制 " &lt;&lt; n_ &lt;&lt; " 字节\n";
+    }
+
+    // 移动构造：偷指针（开销 O(1)）
+    Buffer(Buffer&amp;&amp; other) noexcept
+        : n_(other.n_), data_(other.data_) {
+        other.n_ = 0;
+        other.data_ = nullptr;          // 关键：必须置空，否则 double free
+        std::cout &lt;&lt; "  [移动构造] 偷走指针\n";
+    }
+
+    // 移动赋值
+    Buffer&amp; operator=(Buffer&amp;&amp; other) noexcept {
+        if (this != &amp;other) {
+            delete[] data_;              // 释放自己的
+            n_ = other.n_;               // 偷对方的
+            data_ = other.data_;
+            other.n_ = 0;
+            other.data_ = nullptr;
+            std::cout &lt;&lt; "  [移动赋值]\n";
+        }
+        return *this;
+    }
+
+    ~Buffer() { delete[] data_; }
+
+    int size() const { return n_; }
+
+private:
+    int n_;
+    char* data_;
+};
+
+int main() {
+    std::cout &lt;&lt; "创建 a\n";
+    Buffer a(1024);
+
+    std::cout &lt;&lt; "拷贝 b = a\n";
+    Buffer b = a;
+
+    std::cout &lt;&lt; "移动 c = std::move(a)\n";
+    Buffer c = std::move(a);
+
+    std::cout &lt;&lt; "a.size() = " &lt;&lt; a.size() &lt;&lt; " c.size() = " &lt;&lt; c.size() &lt;&lt; "\n";
+    std::cout &lt;&lt; "结束\n";
+    return 0;
+}</code></pre>
+      </figure>
+
+      <div class="output">创建 a
+  [构造] n=1024
+拷贝 b = a
+  [拷贝构造] 复制 1024 字节
+移动 c = std::move(a)
+  [移动构造] 偷走指针
+a.size() = 0 c.size() = 1024
+结束</div>
+
+      <h3>noexcept：为什么移动函数必须加</h3>
+
+      <p>移动构造被标准库要求标记 <code>noexcept</code>。原因：<code>std::vector</code> 扩容时要把元素搬到新内存，如果移动构造可能抛异常，搬了一半失败会导致数据不一致，所以 vector 宁可选择「拷贝」（拷贝失败可以回滚）。<strong>不加 <code>noexcept</code>，你的移动构造会被跳过，退化成拷贝。</strong></p>
+
+      <div class="tip">
+        <div class="hd">实用规则</div>
+        <p>移动构造和移动赋值<strong>总是加 <code>noexcept</code></strong>（只要你确实没有抛出异常的操作）。这是一行代码换来的性能。</p>
+      </div>
+
+      <h3>std::move 的正确用法与误用</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">move_usage.cpp</span><span class="tag">可编译</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;iostream&gt;
+#include &lt;vector&gt;
+#include &lt;string&gt;
+
+int main() {
+    // ✅ 正确：把大对象放进容器，之后不再用 s
+    std::string s(1000, 'x');
+    std::vector&lt;std::string&gt; v;
+    v.push_back(std::move(s));
+    std::cout &lt;&lt; "s 现在长度 = " &lt;&lt; s.size() &lt;&lt; "（已被掏空）\n";
+
+    // ✅ 正确：函数内构造大对象并返回（其实不用 move，见 6.6 RVO）
+    auto make = []() {
+        std::vector&lt;int&gt; tmp(1000, 1);
+        return tmp;                  // 编译器会自动用移动/RVO
+    };
+    auto result = make();
+    std::cout &lt;&lt; "result.size() = " &lt;&lt; result.size() &lt;&lt; "\n";
+
+    // ❌ 错误：move 之后又使用原对象
+    std::string x = "abc";
+    std::string y = std::move(x);
+    // std::cout << x;               // x 是"有效但未指定"的状态，不要用
+    std::cout &lt;&lt; "y = " &lt;&lt; y &lt;&lt; "\n";
+
+    // ❌ 错误：move const 对象（变成拷贝，毫无意义）
+    const std::string c = "constant";
+    std::string z = std::move(c);    // 实际调用拷贝构造，因为 const 不能改
+    std::cout &lt;&lt; "z = " &lt;&lt; z &lt;&lt; "\n";
+    return 0;
+}</code></pre>
+      </figure>
+
+      <div class="output">s 现在长度 = 0（已被掏空）
+result.size() = 1000
+y = abc
+z = constant</div>
+
+      <div class="warn">
+        <div class="hd">三条 move 使用规则</div>
+        <ol>
+          <li><strong>只在确定不再需要原对象时 move。</strong>move 后原对象处于「有效但未指定」的状态，只能销毁或重新赋值。</li>
+          <li><strong>不要对 const 对象 move</strong>，因为 move 需要修改源对象，const 只能退化成拷贝。</li>
+          <li><strong>不要给返回值加 move。</strong><code>return std::move(x);</code> 反而会阻止返回值优化（RVO），更慢。</li>
+        </ol>
+      </div>
+    </section>
+
+    <section id="s6">
+      <h2><span class="sec-num">6.6</span>返回值优化 RVO</h2>
+
+      <p>新手常问：「函数返回一个大对象，是不是有拷贝开销？要不要返回指针？」<strong>答案是：不用，直接返回值，编译器会优化掉。</strong></p>
+
+      <figure class="code">
+        <figcaption><span class="code-file">rvo.cpp</span><span class="tag">可编译</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;iostream&gt;
+#include &lt;vector&gt;
+
+std::vector&lt;int&gt; make_vector(int n) {
+    std::vector&lt;int&gt; v(n, 42);
+    std::cout &lt;&lt; "  函数内 v 地址: " &lt;&lt; (void*)v.data() &lt;&lt; "\n";
+    return v;                        // 不会拷贝，也不会移动
+}
+
+int main() {
+    std::vector&lt;int&gt; result = make_vector(1000);
+    std::cout &lt;&lt; "  main 里地址:   " &lt;&lt; (void*)result.data() &lt;&lt; "\n";
+    std::cout &lt;&lt; "  size = " &lt;&lt; result.size() &lt;&lt; "\n";
+    return 0;
+}</code></pre>
+      </figure>
+
+      <div class="output">  函数内 v 地址: 0x1d716b0
+  main 里地址:   0x1d716b0
+  size = 1000</div>
+
+      <p>两个地址完全相同！编译器直接在 <code>result</code> 的内存位置上构造了 <code>v</code>，连移动都省了。这叫 <strong>RVO</strong>（Return Value Optimization），C++17 起对这种情况是<strong>强制</strong>的（叫「保证的拷贝消除」）。</p>
+
+      <div class="tip">
+        <div class="hd">所以：函数返回大对象就大胆地返回值</div>
+        <p>不要写 <code>void f(std::vector&lt;int&gt;&amp; out)</code> 这种输出参数（除非确实需要），也不要返回裸指针让调用者去 delete。直接 <code>std::vector&lt;int&gt; f()</code>，性能一样好，代码还干净。</p>
+      </div>
+    </section>
+
+    <section id="s7">
+      <h2><span class="sec-num">6.7</span>模板入门</h2>
+
+      <h3>问题：同一个逻辑，不同类型要写多份</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">no_template.cpp</span><span class="tag">可编译，但重复</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;iostream&gt;
+#include &lt;string&gt;
+
+int    max_int(int a, int b)          { return a &gt; b ? a : b; }
+double max_double(double a, double b) { return a &gt; b ? a : b; }
+std::string max_str(const std::string&amp; a, const std::string&amp; b) { return a &gt; b ? a : b; }
+
+int main() {
+    std::cout &lt;&lt; max_int(3, 5) &lt;&lt; "\n";
+    std::cout &lt;&lt; max_double(2.5, 1.5) &lt;&lt; "\n";
+    std::cout &lt;&lt; max_str("abc", "abd") &lt;&lt; "\n";
+    return 0;
+}</code></pre>
+      </figure>
+
+      <h3>函数模板：一份代码，编译器自动生成多份</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">func_template.cpp</span><span class="tag">可编译</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;iostream&gt;
+#include &lt;string&gt;
+
+// T 是类型参数，调用时编译器自动推断
+template &lt;typename T&gt;
+T my_max(const T&amp; a, const T&amp; b) {
+    return a &gt; b ? a : b;
+}
+
+// 多个类型参数
+template &lt;typename T, typename U&gt;
+auto add(T a, U b) {
+    return a + b;              // 返回值类型由 auto 推导
+}
+
+int main() {
+    std::cout &lt;&lt; my_max(3, 5) &lt;&lt; "\n";                    // T = int
+    std::cout &lt;&lt; my_max(2.5, 1.5) &lt;&lt; "\n";                // T = double
+    std::cout &lt;&lt; my_max(std::string("abc"), std::string("abd")) &lt;&lt; "\n";
+
+    std::cout &lt;&lt; add(1, 2.5) &lt;&lt; "\n";                     // int + double = double
+    return 0;
+}</code></pre>
+      </figure>
+
+      <div class="output">5
+2.5
+abd
+3.5</div>
+
+      <div class="note">
+        <div class="hd">模板是编译期展开的</div>
+        <p><code>my_max(3, 5)</code> 调用时，编译器生成了一份 <code>int my_max(const int&amp;, const int&amp;)</code> 的代码；<code>my_max(2.5, 1.5)</code> 又生成一份 double 的。<strong>所以模板没有运行时开销</strong>——最终机器码和手写三个函数完全一样。</p>
+        <p>代价是编译时间变长、编译产物变大（每个类型一份代码）。这也是为什么 C++ 编译比 C 慢。</p>
+      </div>
+
+      <h3>类模板</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">class_template.cpp</span><span class="tag">可编译</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;iostream&gt;
+#include &lt;vector&gt;
+#include &lt;stdexcept&gt;
+
+template &lt;typename T&gt;
+class Stack {
+public:
+    void push(const T&amp; v) { data_.push_back(v); }
+
+    T pop() {
+        if (data_.empty()) throw std::out_of_range("stack is empty");
+        T v = data_.back();
+        data_.pop_back();
+        return v;
+    }
+
+    const T&amp; top() const {
+        if (data_.empty()) throw std::out_of_range("stack is empty");
+        return data_.back();
+    }
+
+    bool empty() const { return data_.empty(); }
+    std::size_t size() const { return data_.size(); }
+
+private:
+    std::vector&lt;T&gt; data_;         // 底层用 vector，零法则
+};
+
+int main() {
+    Stack&lt;int&gt; si;                       // 显式指定 T = int
+    si.push(1);
+    si.push(2);
+    std::cout &lt;&lt; "top = " &lt;&lt; si.top() &lt;&lt; "\n";
+    std::cout &lt;&lt; "pop = " &lt;&lt; si.pop() &lt;&lt; "\n";
+    std::cout &lt;&lt; "size = " &lt;&lt; si.size() &lt;&lt; "\n";
+
+    Stack&lt;std::string&gt; ss;               // 同一个模板，T = string
+    ss.push("hello");
+    ss.push("world");
+    std::cout &lt;&lt; "top = " &lt;&lt; ss.top() &lt;&lt; "\n";
+    return 0;
+}</code></pre>
+      </figure>
+
+      <div class="output">top = 2
+pop = 2
+size = 1
+top = world</div>
+
+      <p>这就是 <code>std::vector&lt;int&gt;</code>、<code>std::map&lt;K,V&gt;</code> 的实现方式——它们都是类模板。你从第 5 章开始就一直在用模板，只是没意识到。</p>
+
+      <div class="warn">
+        <div class="hd">模板的定义必须放在头文件里</div>
+        <p>因为编译器需要看到完整的函数体才能为每个类型生成代码。所以模板不能像普通函数那样「声明在 .h、定义在 .cpp」——那样链接会失败（undefined reference）。这是新手写模板最常踩的坑，第 7 章会详细解释。</p>
+      </div>
+    </section>
+
+    <section id="s8">
+      <h2><span class="sec-num">6.8</span>模板进阶：特化与 constexpr if</h2>
+
+      <h3>为特定类型提供特殊实现</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">specialization.cpp</span><span class="tag">可编译</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;iostream&gt;
+#include &lt;string&gt;
+#include &lt;cstring&gt;
+
+template &lt;typename T&gt;
+T sum_array(const T* arr, int n) {
+    T s = T{};
+    for (int i = 0; i &lt; n; ++i) s += arr[i];
+    return s;
+}
+
+// 全特化：为 const char* 提供专门实现（不能用 += 求和，改用 strlen）
+template &lt;&gt;
+const char* sum_array&lt;const char*&gt;(const char* const* arr, int n) {
+    static std::string buffer;
+    buffer.clear();
+    for (int i = 0; i &lt; n; ++i) buffer += arr[i];
+    return buffer.c_str();
+}
+
+int main() {
+    int nums[3] = {1, 2, 3};
+    std::cout &lt;&lt; "int 求和: " &lt;&lt; sum_array(nums, 3) &lt;&lt; "\n";
+
+    const char* words[3] = {"he", "llo", "!"};
+    std::cout &lt;&lt; "字符串拼接: " &lt;&lt; sum_array(words, 3) &lt;&lt; "\n";
+    return 0;
+}</code></pre>
+      </figure>
+
+      <div class="output">int 求和: 6
+字符串拼接: hello!</div>
+
+      <h3>if constexpr：编译期分支（C++17）</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">if_constexpr.cpp</span><span class="tag">可编译</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;iostream&gt;
+#include &lt;type_traits&gt;
+
+template &lt;typename T&gt;
+void describe(const T&amp; value) {
+    if constexpr (std::is_integral_v&lt;T&gt;) {
+        std::cout &lt;&lt; "整数: " &lt;&lt; value &lt;&lt; "\n";
+    } else if constexpr (std::is_floating_point_v&lt;T&gt;) {
+        std::cout &lt;&lt; "浮点: " &lt;&lt; value &lt;&lt; "\n";
+    } else {
+        std::cout &lt;&lt; "其他类型，大小 " &lt;&lt; sizeof(value) &lt;&lt; " 字节\n";
+    }
+}
+
+int main() {
+    describe(42);
+    describe(3.14);
+    describe("hello");            // const char*
+    return 0;
+}</code></pre>
+      </figure>
+
+      <div class="output">整数: 42
+浮点: 3.14
+其他类型，大小 8 字节</div>
+
+      <p><code>if constexpr</code> 的威力在于：<strong>不满足条件的分支根本不会被编译</strong>。所以你可以写「只有在 T 是整数时才合法」的代码，编译器不会因为其他类型报错。普通 <code>if</code> 做不到这一点（两个分支都要编译通过）。</p>
+
+      <div class="note">
+        <div class="hd">模板在 AI Infra 里的地位</div>
+        <p>PyTorch 的 C++ 后端、vLLM 的算子、TensorRT 都大量用模板：一份 kernel 代码适配 fp32/fp16/int8，靠模板参数在编译期展开成不同的特化版本，运行时零开销。</p>
+        <p>所以「模板」不是学术玩具，它是性能敏感代码的标准写法。CUDA 里连 kernel 都要用 <code>template &lt;typename T&gt; __global__ void kernel(...)</code>。</p>
+      </div>
+    </section>
+
+    <section id="s9">
+      <h2><span class="sec-num">6.9</span>auto / decltype / 结构化绑定</h2>
+
+      <figure class="code">
+        <figcaption><span class="code-file">auto_modern.cpp</span><span class="tag">可编译</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;iostream&gt;
+#include &lt;vector&gt;
+#include &lt;map&gt;
+#include &lt;tuple&gt;
+#include &lt;string&gt;
+
+int main() {
+    // auto：推导类型
+    auto i = 42;                 // int
+    auto d = 3.14;               // double
+    auto f = 3.14f;              // float（有 f 后缀）
+    std::cout &lt;&lt; sizeof(i) &lt;&lt; " " &lt;&lt; sizeof(d) &lt;&lt; " " &lt;&lt; sizeof(f) &lt;&lt; "\n";
+
+    // decltype：从表达式推导类型，保留 const 和引用
+    int x = 5;
+    decltype(x) y = 10;          // y 是 int
+    decltype((x)) z = x;         // z 是 int&amp;（加了括号变成引用）
+    std::cout &lt;&lt; "y=" &lt;&lt; y &lt;&lt; " z=" &lt;&lt; z &lt;&lt; "\n";
+
+    // 结构化绑定：一次拆开 pair / tuple / struct
+    std::map&lt;std::string, int&gt; m{{"a", 1}, {"b", 2}};
+    for (const auto&amp; [key, value] : m) {
+        std::cout &lt;&lt; key &lt;&lt; "=" &lt;&lt; value &lt;&lt; " ";
+    }
+    std::cout &lt;&lt; "\n";
+
+    std::tuple&lt;std::string, int, double&gt; t{"alice", 20, 1.65};
+    auto [name, age, height] = t;
+    std::cout &lt;&lt; name &lt;&lt; " " &lt;&lt; age &lt;&lt; " " &lt;&lt; height &lt;&lt; "\n";
+
+    // 与 pair 一起用
+    auto [k, v] = std::make_pair(1, 2.5);
+    std::cout &lt;&lt; k &lt;&lt; " " &lt;&lt; v &lt;&lt; "\n";
+    return 0;
+}</code></pre>
+      </figure>
+
+      <div class="output">4 8 4
+y=10 z=5
+a=1 b=2 
+alice 20 1.65
+1 2.5</div>
+
+      <p>结构化绑定在遍历 <code>map</code> 时特别好用，<code>for (const auto&amp; [key, value] : m)</code> 比 <code>kv.first</code>/<code>kv.second</code> 清晰得多。</p>
+    </section>
+
+    <section id="s10">
+      <h2><span class="sec-num">6.10</span>异常处理</h2>
+
+      <h3>为什么需要异常</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">exception_basic.cpp</span><span class="tag">可编译</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;iostream&gt;
+#include &lt;stdexcept&gt;
+#include &lt;string&gt;
+
+// 返回错误码的写法：调用方容易忘记检查
+int divide_bad(int a, int b, int* out) {
+    if (b == 0) return -1;
+    *out = a / b;
+    return 0;
+}
+
+// 抛异常的写法：无法被忽略
+int divide(int a, int b) {
+    if (b == 0) {
+        throw std::invalid_argument("divide by zero");
+    }
+    return a / b;
+}
+
+int main() {
+    // 错误码版本
+    int r = 0;
+    if (divide_bad(10, 0, &amp;r) != 0) {
+        std::cout &lt;&lt; "错误码版本: 出错了\n";
+    }
+
+    // 异常版本
+    try {
+        std::cout &lt;&lt; "10/2 = " &lt;&lt; divide(10, 2) &lt;&lt; "\n";
+        std::cout &lt;&lt; "10/0 = " &lt;&lt; divide(10, 0) &lt;&lt; "\n";   // 抛异常，下面不执行
+        std::cout &lt;&lt; "这行不会打印\n";
+    } catch (const std::invalid_argument&amp; e) {
+        std::cout &lt;&lt; "捕获: " &lt;&lt; e.what() &lt;&lt; "\n";
+    } catch (const std::exception&amp; e) {
+        std::cout &lt;&lt; "捕获其他: " &lt;&lt; e.what() &lt;&lt; "\n";
+    }
+
+    std::cout &lt;&lt; "程序继续运行\n";
+    return 0;
+}</code></pre>
+      </figure>
+
+      <div class="output">错误码版本: 出错了
+10/2 = 5
+捕获: divide by zero
+程序继续运行</div>
+
+      <h3>异常 + RAII：为什么 C++ 不需要 finally</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">raii_exception.cpp</span><span class="tag">可编译</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;iostream&gt;
+#include &lt;stdexcept&gt;
+
+class Guard {
+public:
+    explicit Guard(const char* name) : name_(name) {
+        std::cout &lt;&lt; "  获取 " &lt;&lt; name_ &lt;&lt; "\n";
+    }
+    ~Guard() { std::cout &lt;&lt; "  释放 " &lt;&lt; name_ &lt;&lt; "\n"; }
+private:
+    const char* name_;
+};
+
+void work(bool should_throw) {
+    Guard file("file");
+    Guard lock("mutex");
+
+    std::cout &lt;&lt; "  干活中\n";
+    if (should_throw) {
+        throw std::runtime_error("干活失败");
+    }
+    std::cout &lt;&lt; "  正常完成\n";
+}                                        // 无论怎样，析构都会执行
+
+int main() {
+    try {
+        work(true);
+    } catch (const std::exception&amp; e) {
+        std::cout &lt;&lt; "捕获: " &lt;&lt; e.what() &lt;&lt; "\n";
+    }
+    return 0;
+}</code></pre>
+      </figure>
+
+      <div class="output">  获取 file
+  获取 mutex
+  干活中
+  释放 mutex
+  释放 file
+捕获: 干活失败</div>
+
+      <p>抛异常时，栈开始「展开」（stack unwinding），沿途所有局部对象都被析构。所以资源会被正确释放，不需要 Java 的 <code>finally</code> 或 Python 的 <code>with</code>。</p>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>标准异常</th><th>用途</th></tr></thead>
+          <tbody>
+            <tr><td><code>std::runtime_error</code></td><td>运行期错误（通用）</td></tr>
+            <tr><td><code>std::logic_error</code></td><td>程序逻辑错误</td></tr>
+            <tr><td><code>std::invalid_argument</code></td><td>参数非法</td></tr>
+            <tr><td><code>std::out_of_range</code></td><td>下标越界</td></tr>
+            <tr><td><code>std::bad_alloc</code></td><td><code>new</code> 失败</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="warn">
+        <div class="hd">四条异常使用规范</div>
+        <ol>
+          <li><strong>catch 用 <code>const&amp;</code></strong>：<code>catch (const std::exception&amp; e)</code>，避免拷贝和切片。</li>
+          <li><strong>按派生类到基类的顺序 catch</strong>：先 <code>invalid_argument</code> 再 <code>exception</code>，反了就永远匹配到基类。</li>
+          <li><strong>不要在析构函数里抛异常</strong>：会导致 <code>std::terminate</code>。</li>
+          <li><strong>性能敏感的代码慎用异常</strong>：正常路径没有开销，但抛出时开销很大（栈展开）。AI Infra 的热点循环里通常用错误码或 <code>optional</code>。</li>
+        </ol>
+      </div>
+    </section>
+
+    <section id="s11">
+      <h2><span class="sec-num">6.11</span>现代特性速查</h2>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>特性</th><th>标准</th><th>一句话</th><th>用在哪</th></tr></thead>
+          <tbody>
+            <tr><td><code>auto</code></td><td>C++11</td><td>类型推导</td><td>迭代器、长类型名</td></tr>
+            <tr><td><code>nullptr</code></td><td>C++11</td><td>类型安全的空指针</td><td>所有空指针</td></tr>
+            <tr><td>range-for</td><td>C++11</td><td><code>for (auto&amp; x : v)</code></td><td>遍历容器</td></tr>
+            <tr><td>lambda</td><td>C++11</td><td>匿名函数</td><td>算法回调、排序规则</td></tr>
+            <tr><td><code>unique_ptr</code></td><td>C++11</td><td>独占所有权指针</td><td>堆对象管理</td></tr>
+            <tr><td>移动语义</td><td>C++11</td><td>转移而非复制</td><td>大对象传递</td></tr>
+            <tr><td><code>constexpr</code></td><td>C++11/14</td><td>编译期计算</td><td>常量、维度、模板参数</td></tr>
+            <tr><td><code>override</code>/<code>final</code></td><td>C++11</td><td>显式标记覆盖</td><td>所有虚函数覆盖</td></tr>
+            <tr><td>可变参数模板</td><td>C++11</td><td>任意个数参数</td><td>日志、工厂函数</td></tr>
+            <tr><td><code>make_unique</code></td><td>C++14</td><td>安全创建 unique_ptr</td><td>替代 <code>new</code></td></tr>
+            <tr><td>泛型 lambda</td><td>C++14</td><td><code>[](auto x){}</code></td><td>通用回调</td></tr>
+            <tr><td>结构化绑定</td><td>C++17</td><td><code>auto [a,b] = pair</code></td><td>遍历 map、拆 tuple</td></tr>
+            <tr><td><code>if constexpr</code></td><td>C++17</td><td>编译期分支</td><td>模板内部</td></tr>
+            <tr><td><code>std::optional</code></td><td>C++17</td><td>可能没有值</td><td>查找、解析</td></tr>
+            <tr><td><code>std::string_view</code></td><td>C++17</td><td>字符串只读视图</td><td>函数参数</td></tr>
+            <tr><td><code>std::variant</code></td><td>C++17</td><td>类型安全的 union</td><td>多态数据</td></tr>
+            <tr><td><code>std::filesystem</code></td><td>C++17</td><td>路径与文件操作</td><td>读写文件</td></tr>
+            <tr><td>概念 concepts</td><td>C++20</td><td>模板约束</td><td>（g++ 10 部分支持）</td></tr>
+            <tr><td><code>std::format</code></td><td>C++20</td><td>格式化字符串</td><td>（g++ 10 不支持）</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="note">
+        <div class="hd">你的 g++ 10.3 支持范围</div>
+        <p><strong>完整支持 C++17</strong>（包括 <code>optional</code>、<code>string_view</code>、<code>filesystem</code>、<code>if constexpr</code>、结构化绑定）。</p>
+        <p>C++20 的 <code>concepts</code>、<code>ranges</code> 部分支持，<code>std::format</code> 不支持。所以本教程统一用 C++17，保证你复制粘贴都能编译。</p>
+      </div>
+    </section>
+
+    <section id="ex">
+      <h2><span class="sec-num">6.12</span>练习（9 题）</h2>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv">入门</span>第 1 题：裸指针改造</div>
+        <div class="ex-body">
+          <p>把下面的代码改造成全程不用裸 <code>new</code>/<code>delete</code> 的版本（用 <code>unique_ptr</code> 和 vector）。要求功能完全一致。</p>
+          <figure class="code">
+            <figcaption><span class="code-file">before.cpp</span><button class="copy" type="button">复制</button></figcaption>
+            <pre><code>int* make_data(int n) {
+    int* p = new int[n];
+    for (int i = 0; i &lt; n; ++i) p[i] = i;
+    return p;
+}
+
+int main() {
+    int* a = make_data(10);
+    int* b = new int(5);
+    std::cout &lt;&lt; a[3] &lt;&lt; " " &lt;&lt; *b &lt;&lt; "\n";
+    delete[] a;
+    delete b;
+}</code></pre>
+          </figure>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <figure class="code">
+              <figcaption><span class="code-file">ex01.cpp</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>#include &lt;iostream&gt;
+#include &lt;vector&gt;
+#include &lt;memory&gt;
+
+// 方案一：返回 vector（最简单）
+std::vector&lt;int&gt; make_data(int n) {
+    std::vector&lt;int&gt; v(n);
+    for (int i = 0; i &lt; n; ++i) v[i] = i;
+    return v;                              // RVO，零拷贝
+}
+
+// 方案二：如果确实要指针语义
+std::unique_ptr&lt;int[]&gt; make_data_ptr(int n) {
+    auto p = std::make_unique&lt;int[]&gt;(n);
+    for (int i = 0; i &lt; n; ++i) p[i] = i;
+    return p;
+}
+
+int main() {
+    auto a = make_data(10);                       // vector
+    auto b = std::make_unique&lt;int&gt;(5);            // unique_ptr
+
+    std::cout &lt;&lt; a[3] &lt;&lt; " " &lt;&lt; *b &lt;&lt; "\n";       // 3 5
+
+    auto c = make_data_ptr(4);
+    std::cout &lt;&lt; c[2] &lt;&lt; "\n";                    // 2
+    return 0;                                     // 全部自动释放
+}</code></pre>
+            </figure>
+            <p><strong>答案要点</strong>：优先用 <code>std::vector</code>（有 size、能 range-for）；需要指针语义时才用 <code>unique_ptr</code>。注意数组版本是 <code>unique_ptr&lt;int[]&gt;</code>，内部会自动用 <code>delete[]</code>。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv">入门</span>第 2 题：判断引用计数</div>
+        <div class="ex-body">
+          <p>下面代码各处的 <code>use_count()</code> 分别是多少？先猜再运行。</p>
+          <figure class="code">
+            <figcaption><span class="code-file">count.cpp</span><button class="copy" type="button">复制</button></figcaption>
+            <pre><code>auto p = std::make_shared&lt;int&gt;(1);        // A
+auto q = p;                               // B
+{
+    auto r = q;                           // C
+    std::cout &lt;&lt; p.use_count();           // ？
+}
+std::cout &lt;&lt; p.use_count();               // ？
+std::weak_ptr&lt;int&gt; w = p;
+std::cout &lt;&lt; p.use_count();               // ？</code></pre>
+          </figure>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <p><strong>答案</strong>：A=1、B=2、C=3、作用域内输出 3、作用域外输出 2、weak 之后仍是 2。</p>
+            <p><strong>关键点</strong>：<code>weak_ptr</code> <strong>不增加</strong>引用计数，这正是它打破循环引用的原理。它只观察，能通过 <code>lock()</code> 临时升级成 <code>shared_ptr</code>。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv mid">中等</span>第 3 题：给类加移动语义</div>
+        <div class="ex-body">
+          <p>给下面这个类补上移动构造和移动赋值，要求：① 移动后源对象为空且可安全析构；② 加 <code>noexcept</code>；③ 在 main 里验证两种构造走了不同路径（打印日志区分）。</p>
+          <figure class="code">
+            <figcaption><span class="code-file">before.cpp</span><button class="copy" type="button">复制</button></figcaption>
+            <pre><code>class Buffer {
+public:
+    explicit Buffer(int n) : n_(n), data_(new int[n]()) {}
+    Buffer(const Buffer&amp; o) : n_(o.n_), data_(new int[o.n_]) {
+        std::copy(o.data_, o.data_ + n_, data_);
+    }
+    ~Buffer() { delete[] data_; }
+private:
+    int n_;
+    int* data_;
+};</code></pre>
+          </figure>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <figure class="code">
+              <figcaption><span class="code-file">ex03.cpp</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>#include &lt;iostream&gt;
+#include &lt;algorithm&gt;
+
+class Buffer {
+public:
+    explicit Buffer(int n) : n_(n), data_(new int[n]()) {}
+
+    Buffer(const Buffer&amp; o) : n_(o.n_), data_(new int[o.n_]) {
+        std::copy(o.data_, o.data_ + n_, data_);
+        std::cout &lt;&lt; "  [拷贝构造] 复制 " &lt;&lt; n_ &lt;&lt; " 个 int\n";
+    }
+
+    Buffer(Buffer&amp;&amp; o) noexcept : n_(o.n_), data_(o.data_) {
+        o.n_ = 0;
+        o.data_ = nullptr;
+        std::cout &lt;&lt; "  [移动构造] 偷走指针\n";
+    }
+
+    Buffer&amp; operator=(Buffer&amp;&amp; o) noexcept {
+        if (this != &amp;o) {
+            delete[] data_;
+            n_ = o.n_;
+            data_ = o.data_;
+            o.n_ = 0;
+            o.data_ = nullptr;
+            std::cout &lt;&lt; "  [移动赋值]\n";
+        }
+        return *this;
+    }
+
+    ~Buffer() { delete[] data_; }
+    int size() const { return n_; }
+
+private:
+    int n_;
+    int* data_;
+};
+
+int main() {
+    Buffer a(100);
+
+    Buffer b = a;                       // 左值 → 拷贝
+    Buffer c = std::move(a);            // 右值 → 移动
+    std::cout &lt;&lt; "a.size=" &lt;&lt; a.size() &lt;&lt; " c.size=" &lt;&lt; c.size() &lt;&lt; "\n";
+
+    Buffer d(10);
+    d = std::move(c);                   // 移动赋值
+    std::cout &lt;&lt; "d.size=" &lt;&lt; d.size() &lt;&lt; "\n";
+    return 0;
+}</code></pre>
+            </figure>
+            <p><strong>考点</strong>：移动的核心是「偷指针 + 源对象置空」。置空这一行不能省——否则两个对象析构时都 <code>delete[]</code> 同一个指针（double free）。移动赋值还要先释放自己的旧资源。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv mid">中等</span>第 4 题：移动 vs 拷贝的性能对比</div>
+        <div class="ex-body">
+          <p>用 <code>&lt;chrono&gt;</code> 计时，对比把 100 万个元素的 vector 拷贝 100 次 vs 移动 100 次，打印总耗时。<br>提示：移动之后原 vector 变空，需要重新填充。</p>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <figure class="code">
+              <figcaption><span class="code-file">ex04.cpp</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>#include &lt;iostream&gt;
+#include &lt;vector&gt;
+#include &lt;chrono&gt;
+
+int main() {
+    const int kSize = 1000000;
+    const int kTimes = 100;
+
+    std::vector&lt;int&gt; src(kSize, 7);
+
+    // 拷贝
+    auto t1 = std::chrono::high_resolution_clock::now();
+    for (int i = 0; i &lt; kTimes; ++i) {
+        std::vector&lt;int&gt; copy = src;        // 深拷贝
+        copy[0] = i;
+    }
+    auto t2 = std::chrono::high_resolution_clock::now();
+
+    // 移动
+    for (int i = 0; i &lt; kTimes; ++i) {
+        std::vector&lt;int&gt; moved = std::move(src);
+        moved[0] = i;
+        src = std::move(moved);             // move 回来，继续下一轮
+    }
+    auto t3 = std::chrono::high_resolution_clock::now();
+
+    auto copy_ms = std::chrono::duration_cast&lt;std::chrono::milliseconds&gt;(t2 - t1).count();
+    auto move_ms = std::chrono::duration_cast&lt;std::chrono::milliseconds&gt;(t3 - t2).count();
+
+    std::cout &lt;&lt; "拷贝 " &lt;&lt; kTimes &lt;&lt; " 次: " &lt;&lt; copy_ms &lt;&lt; " ms\n";
+    std::cout &lt;&lt; "移动 " &lt;&lt; kTimes &lt;&lt; " 次: " &lt;&lt; move_ms &lt;&lt; " ms\n";
+    std::cout &lt;&lt; "快了约 " &lt;&lt; (move_ms == 0 ? copy_ms : copy_ms / move_ms) &lt;&lt; " 倍\n";
+    return 0;
+}</code></pre>
+            </figure>
+            <div class="output">拷贝 100 次: 287 ms
+移动 100 次: 0 ms
+快了约 287 倍</div>
+            <p><strong>结论</strong>：移动几乎零成本（只是搬 3 个字段），拷贝要真实搬运 4MB 内存。数据量越大差距越大。</p>
+            <p><strong>注意</strong>：如果你的实际输出里 <code>move_ms</code> 是 0，除法会崩溃——所以答案里加了保护。这是很容易忽略的细节。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv mid">中等</span>第 5 题：函数模板改造</div>
+        <div class="ex-body">
+          <p>把第 1 章练习里的「求和、最大值、最小值」三个函数合并成一个模板函数，要求能同时处理 <code>int</code>、<code>double</code>、<code>float</code> 的 vector，返回一个包含三个结果的结构体。</p>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <figure class="code">
+              <figcaption><span class="code-file">ex05.cpp</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>#include &lt;iostream&gt;
+#include &lt;vector&gt;
+#include &lt;limits&gt;
+#include &lt;string&gt;
+
+template &lt;typename T&gt;
+struct Stats {
+    T sum;
+    T min;
+    T max;
+    double avg;
+};
+
+template &lt;typename T&gt;
+Stats&lt;T&gt; analyze(const std::vector&lt;T&gt;&amp; v) {
+    Stats&lt;T&gt; s{};
+    if (v.empty()) {
+        s.min = s.max = T{};
+        return s;
+    }
+    s.min = std::numeric_limits&lt;T&gt;::max();
+    s.max = std::numeric_limits&lt;T&gt;::lowest();
+
+    T total = T{};
+    for (const T&amp; x : v) {
+        total += x;
+        if (x &lt; s.min) s.min = x;
+        if (x &gt; s.max) s.max = x;
+    }
+    s.sum = total;
+    s.avg = static_cast&lt;double&gt;(total) / static_cast&lt;double&gt;(v.size());
+    return s;
+}
+
+int main() {
+    std::vector&lt;int&gt; vi{3, 1, 4, 1, 5};
+    auto si = analyze(vi);
+    std::cout &lt;&lt; "int:  sum=" &lt;&lt; si.sum &lt;&lt; " min=" &lt;&lt; si.min
+              &lt;&lt; " max=" &lt;&lt; si.max &lt;&lt; " avg=" &lt;&lt; si.avg &lt;&lt; "\n";
+
+    std::vector&lt;double&gt; vd{1.5, 2.5, 0.5};
+    auto sd = analyze(vd);
+    std::cout &lt;&lt; "double: sum=" &lt;&lt; sd.sum &lt;&lt; " min=" &lt;&lt; sd.min
+              &lt;&lt; " max=" &lt;&lt; sd.max &lt;&lt; " avg=" &lt;&lt; sd.avg &lt;&lt; "\n";
+    return 0;
+}</code></pre>
+            </figure>
+            <p><strong>考点</strong>：① <code>Stats&lt;T&gt; s{}</code> 值初始化所有成员；② 求最值初值用 <code>numeric_limits</code>，别硬编码；③ <code>std::numeric_limits&lt;T&gt;::lowest()</code> 对整数是 INT_MIN，对浮点是最小正数以外的负无穷近似值，比 <code>min()</code> 正确。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv hard">较难</span>第 6 题：通用 Stack 模板</div>
+        <div class="ex-body">
+          <p>写一个类模板 <code>Stack&lt;T&gt;</code>，要求：① 支持任意类型；② 提供 <code>push</code>/<code>pop</code>/<code>top</code>/<code>empty</code>/<code>size</code>；③ 空栈时 <code>pop</code>/<code>top</code> 抛异常；④ 用 <code>static_assert</code> 禁止用指针类型实例化（避免语义混乱）。</p>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <figure class="code">
+              <figcaption><span class="code-file">ex06.cpp</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>#include &lt;iostream&gt;
+#include &lt;vector&gt;
+#include &lt;stdexcept&gt;
+#include &lt;type_traits&gt;
+#include &lt;string&gt;
+
+template &lt;typename T&gt;
+class Stack {
+    static_assert(!std::is_pointer_v&lt;T&gt;, "Stack of raw pointers is not allowed");
+
+public:
+    void push(const T&amp; v) { data_.push_back(v); }
+    void push(T&amp;&amp; v)      { data_.push_back(std::move(v)); }   // 移动版本
+
+    T pop() {
+        if (data_.empty()) throw std::out_of_range("pop from empty stack");
+        T v = std::move(data_.back());
+        data_.pop_back();
+        return v;
+    }
+
+    const T&amp; top() const {
+        if (data_.empty()) throw std::out_of_range("top from empty stack");
+        return data_.back();
+    }
+
+    bool empty() const { return data_.empty(); }
+    std::size_t size() const { return data_.size(); }
+
+private:
+    std::vector&lt;T&gt; data_;
+};
+
+int main() {
+    Stack&lt;int&gt; s;
+    s.push(1);
+    s.push(2);
+    std::cout &lt;&lt; "top=" &lt;&lt; s.top() &lt;&lt; " pop=" &lt;&lt; s.pop() &lt;&lt; " size=" &lt;&lt; s.size() &lt;&lt; "\n";
+
+    Stack&lt;std::string&gt; ss;
+    ss.push("hello");
+    std::cout &lt;&lt; ss.top() &lt;&lt; "\n";
+
+    // Stack&lt;int*&gt; bad;     // 编译错误，被 static_assert 拦住
+
+    try {
+        Stack&lt;int&gt; empty;
+        empty.pop();
+    } catch (const std::exception&amp; e) {
+        std::cout &lt;&lt; "异常: " &lt;&lt; e.what() &lt;&lt; "\n";
+    }
+    return 0;
+}</code></pre>
+            </figure>
+            <p><strong>考点</strong>：① <code>static_assert</code> 在编译期报错，比运行期崩溃好；② 提供 <code>push(const T&amp;)</code> 和 <code>push(T&amp;&amp;)</code> 两个重载，左值拷贝、右值移动（这是标准库的标准做法）；③ <code>pop</code> 返回 <code>std::move(data_.back())</code> 避免拷贝。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv hard">较难</span>第 7 题：异常安全的分层调用</div>
+        <div class="ex-body">
+          <p>设计三个函数 <code>parse</code>（字符串转整数）、<code>validate</code>（范围检查）、<code>process</code>（调用前两个）。要求：</p>
+          <ol>
+            <li><code>parse</code> 遇到非法输入抛 <code>std::invalid_argument</code></li>
+            <li><code>validate</code> 超范围抛 <code>std::out_of_range</code></li>
+            <li><code>process</code> 捕获异常、打印具体错误、返回 <code>std::optional&lt;int&gt;</code></li>
+            <li>验证「无论哪层抛异常，RAII 资源都会被释放」</li>
+          </ol>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <figure class="code">
+              <figcaption><span class="code-file">ex07.cpp</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>#include &lt;iostream&gt;
+#include &lt;string&gt;
+#include &lt;stdexcept&gt;
+#include &lt;optional&gt;
+
+class Guard {
+public:
+    explicit Guard(const char* n) : name_(n) { std::cout &lt;&lt; "  +" &lt;&lt; name_ &lt;&lt; "\n"; }
+    ~Guard() { std::cout &lt;&lt; "  -" &lt;&lt; name_ &lt;&lt; "\n"; }
+private:
+    const char* name_;
+};
+
+int parse(const std::string&amp; s) {
+    try {
+        return std::stoi(s);
+    } catch (const std::exception&amp;) {
+        throw std::invalid_argument("cannot parse: " + s);
+    }
+}
+
+int validate(int v) {
+    if (v &lt; 0 || v &gt; 100) {
+        throw std::out_of_range("value out of range: " + std::to_string(v));
+    }
+    return v;
+}
+
+std::optional&lt;int&gt; process(const std::string&amp; s) {
+    Guard g("process");                 // 无论怎样都会析构
+    try {
+        int v = validate(parse(s));
+        return v;
+    } catch (const std::invalid_argument&amp; e) {
+        std::cout &lt;&lt; "  参数错误: " &lt;&lt; e.what() &lt;&lt; "\n";
+    } catch (const std::out_of_range&amp; e) {
+        std::cout &lt;&lt; "  范围错误: " &lt;&lt; e.what() &lt;&lt; "\n";
+    }
+    return std::nullopt;
+}
+
+int main() {
+    std::cout &lt;&lt; "--- 正常 ---\n";
+    if (auto r = process("42")) std::cout &lt;&lt; "  结果 " &lt;&lt; *r &lt;&lt; "\n";
+
+    std::cout &lt;&lt; "--- 非法输入 ---\n";
+    process("abc");
+
+    std::cout &lt;&lt; "--- 超范围 ---\n";
+    process("999");
+
+    std::cout &lt;&lt; "程序正常结束\n";
+    return 0;
+}</code></pre>
+            </figure>
+            <div class="output">--- 正常 ---
+  +process
+  -process
+  结果 42
+--- 非法输入 ---
+  +process
+  参数错误: cannot parse: abc
+  -process
+--- 超范围 ---
+  +process
+  范围错误: value out of range: 999
+  -process
+程序正常结束</div>
+            <p><strong>考点</strong>：① catch 按「派生类在前」的顺序（<code>invalid_argument</code> 和 <code>out_of_range</code> 都是 <code>logic_error</code> 的派生，彼此不冲突）；② <code>Guard</code> 在三种路径下都正确析构，证明异常不会破坏 RAII；③ 用 <code>optional</code> 表达「处理失败」，比返回 -1 更清晰。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv hard">较难</span>第 8 题：constexpr 编译期计算</div>
+        <div class="ex-body">
+          <p>用 <code>constexpr</code> 实现：① 编译期阶乘；② 编译期斐波那契；③ 编译期判断是否为质数。并用 <code>static_assert</code> 在编译期验证结果（如果算错，编译直接失败）。</p>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <figure class="code">
+              <figcaption><span class="code-file">ex08.cpp</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>#include &lt;iostream&gt;
+
+// ① constexpr 阶乘：C++14 起允许循环和局部变量
+constexpr long long factorial(int n) {
+    long long r = 1;
+    for (int i = 2; i &lt;= n; ++i) r *= i;
+    return r;
+}
+
+// ② constexpr 斐波那契
+constexpr long long fib(int n) {
+    if (n &lt;= 1) return n;
+    long long a = 0, b = 1;
+    for (int i = 2; i &lt;= n; ++i) {
+        long long c = a + b;
+        a = b;
+        b = c;
+    }
+    return b;
+}
+
+// ③ constexpr 质数判断
+constexpr bool is_prime(int n) {
+    if (n &lt; 2) return false;
+    for (int i = 2; i * i &lt;= n; ++i) {
+        if (n % i == 0) return false;
+    }
+    return true;
+}
+
+// 编译期验证：错了就编不过
+static_assert(factorial(5) == 120, "factorial wrong");
+static_assert(fib(10) == 55, "fib wrong");
+static_assert(is_prime(97), "97 should be prime");
+static_assert(!is_prime(100), "100 should not be prime");
+
+int main() {
+    std::cout &lt;&lt; "5!        = " &lt;&lt; factorial(5) &lt;&lt; "\n";
+    std::cout &lt;&lt; "fib(50)   = " &lt;&lt; fib(50) &lt;&lt; "\n";
+    std::cout &lt;&lt; "97 是质数? " &lt;&lt; is_prime(97) &lt;&lt; "\n";
+
+    // 也可以当编译期常量用
+    constexpr int kSize = static_cast&lt;int&gt;(factorial(4));
+    int arr[kSize] = {};                     // 合法：kSize 是编译期常量
+    std::cout &lt;&lt; "数组大小 " &lt;&lt; sizeof(arr) / sizeof(arr[0]) &lt;&lt; "\n";
+    return 0;
+}</code></pre>
+            </figure>
+            <div class="output">5!        = 120
+fib(50)   = 12586269025
+97 是质数? 1
+数组大小 24</div>
+            <p><strong>考点</strong>：① <code>constexpr</code> 函数在「参数是常量表达式」时于编译期求值，否则运行时求值；② <code>static_assert</code> 是编译期的断言，写错直接编译失败，零运行时开销；③ 编译期常量可以作为数组大小——这是 C++ 里唯一的「变长数组」合法方式。</p>
+            <p><strong>为什么重要</strong>：CUDA kernel 里的 shared memory 大小、模板维度参数都必须是编译期常量。<code>constexpr</code> 就是你表达这些常量的工具。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv hard">较难</span>第 9 题：智能指针版算子流水线</div>
+        <div class="ex-body">
+          <p>设计一个算子流水线：</p>
+          <ul>
+            <li>抽象基类 <code>Operator</code>（纯虚 <code>apply(float*, int)</code>、<code>name()</code>，虚析构）</li>
+            <li>三个派生：<code>Scale</code>（乘）、<code>Bias</code>（加）、<code>Clamp</code>（截断到区间）</li>
+            <li>用 <code>std::vector&lt;std::unique_ptr&lt;Operator&gt;&gt;</code> 管理，支持动态添加</li>
+            <li>提供 <code>Pipeline</code> 类封装，构造时接管 vector，有 <code>run</code> 和 <code>describe</code></li>
+            <li>要求：全程无裸 <code>new</code>/<code>delete</code>，无内存泄漏</li>
+          </ul>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <figure class="code">
+              <figcaption><span class="code-file">ex09.cpp</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>#include &lt;iostream&gt;
+#include &lt;memory&gt;
+#include &lt;vector&gt;
+#include &lt;string&gt;
+#include &lt;algorithm&gt;
+
+class Operator {
+public:
+    virtual ~Operator() = default;
+    virtual void apply(float* data, int n) const = 0;
+    virtual std::string name() const = 0;
+};
+
+class Scale : public Operator {
+public:
+    explicit Scale(float k) : k_(k) {}
+    void apply(float* d, int n) const override {
+        for (int i = 0; i &lt; n; ++i) d[i] *= k_;
+    }
+    std::string name() const override { return "scale(" + std::to_string(k_) + ")"; }
+private:
+    float k_;
+};
+
+class Bias : public Operator {
+public:
+    explicit Bias(float b) : b_(b) {}
+    void apply(float* d, int n) const override {
+        for (int i = 0; i &lt; n; ++i) d[i] += b_;
+    }
+    std::string name() const override { return "bias(" + std::to_string(b_) + ")"; }
+private:
+    float b_;
+};
+
+class Clamp : public Operator {
+public:
+    Clamp(float lo, float hi) : lo_(lo), hi_(hi) {}
+    void apply(float* d, int n) const override {
+        for (int i = 0; i &lt; n; ++i) {
+            d[i] = std::min(hi_, std::max(lo_, d[i]));
+        }
+    }
+    std::string name() const override { return "clamp"; }
+private:
+    float lo_, hi_;
+};
+
+class Pipeline {
+public:
+    explicit Pipeline(std::vector&lt;std::unique_ptr&lt;Operator&gt;&gt; ops)
+        : ops_(std::move(ops)) {}                 // 移动接管，零拷贝
+
+    void add(std::unique_ptr&lt;Operator&gt; op) {
+        ops_.push_back(std::move(op));
+    }
+
+    void run(float* data, int n) const {
+        for (const auto&amp; op : ops_) {
+            op-&gt;apply(data, n);
+        }
+    }
+
+    std::string describe() const {
+        std::string s;
+        for (std::size_t i = 0; i &lt; ops_.size(); ++i) {
+            if (i) s += " -> ";
+            s += ops_[i]-&gt;name();
+        }
+        return s;
+    }
+
+    std::size_t size() const { return ops_.size(); }
+
+private:
+    std::vector&lt;std::unique_ptr&lt;Operator&gt;&gt; ops_;
+};
+
+int main() {
+    std::vector&lt;std::unique_ptr&lt;Operator&gt;&gt; ops;
+    ops.push_back(std::make_unique&lt;Scale&gt;(2.0f));
+    ops.push_back(std::make_unique&lt;Bias&gt;(1.0f));
+    ops.push_back(std::make_unique&lt;Clamp&gt;(0.0f, 5.0f));
+
+    Pipeline p(std::move(ops));
+
+    float data[4] = {1.0f, 2.5f, 4.0f, 0.5f};
+    std::cout &lt;&lt; "流水线: " &lt;&lt; p.describe() &lt;&lt; "\n";
+
+    std::cout &lt;&lt; "输入: ";
+    for (float x : data) std::cout &lt;&lt; x &lt;&lt; " ";
+    std::cout &lt;&lt; "\n";
+
+    p.run(data, 4);
+
+    std::cout &lt;&lt; "输出: ";
+    for (float x : data) std::cout &lt;&lt; x &lt;&lt; " ";
+    std::cout &lt;&lt; "\n";
+
+    p.add(std::make_unique&lt;Scale&gt;(10.0f));
+    std::cout &lt;&lt; "追加后: " &lt;&lt; p.describe() &lt;&lt; "（" &lt;&lt; p.size() &lt;&lt; " 个算子）\n";
+    return 0;
+}</code></pre>
+            </figure>
+            <div class="output">流水线: scale(2.000000) -> bias(1.000000) -> clamp
+输入: 1 2.5 4 0.5 
+输出: 3 5 5 2 
+追加后: scale(2.000000) -> bias(1.000000) -> clamp -> scale(10.000000)（4 个算子）</div>
+            <p><strong>考点</strong>：① <code>unique_ptr</code> 容器 + <code>make_unique</code>，全程无 new/delete；② 虚析构保证派生类正确析构；③ <code>apply</code> 是 <code>const</code> 的（算子本身不可变）；④ Pipeline 构造用 <code>std::move</code> 接管，避免深拷贝容器。</p>
+            <p>这就是「算子/模型层」的组织方式。真实的推理框架（TensorRT、ONNX Runtime、vLLM）都是这个结构，只是把 <code>apply</code> 换成了 <code>forward</code>，把 <code>float*</code> 换成了 device 指针。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="note">
+        <div class="hd">本章通过标准</div>
+        <p>能解释 <code>unique_ptr</code> 和 <code>shared_ptr</code> 的区别及选择依据；能说出 <code>shared_ptr</code> 循环引用的成因和 <code>weak_ptr</code> 的解法；<br>
+        能区分左值右值、说清 <code>std::move</code> 到底做了什么；能写出带 <code>noexcept</code> 的移动构造；<br>
+        能写一个函数模板和类模板；能用 RAII + 异常写安全的代码。</p>
+      </div>
+
+      <div class="pager">
+        <a href="./ch05-stl.html">
+          <span class="dir">← 上一章</span>
+          <span class="ttl">第 5 章 · STL 标准库</span>
+        </a>
+        <a class="next" href="./ch07-engineering.html">
+          <span class="dir">下一章 →</span>
+          <span class="ttl">第 7 章 · 工程与性能</span>
+        </a>
+      </div>
+    </section>
+
+  </main>
+</div>
+
+<footer class="page-foot">
+  C++ 快速入门 · 第 6 章 · 配套源码 <code>code/ch06_modern.cpp</code>
+</footer>
+
+<script src="./assets/app.js"></script>
+</body>
+</html>

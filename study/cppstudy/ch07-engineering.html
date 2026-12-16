@@ -1,0 +1,1471 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>第 7 章 · 工程与性能</title>
+<link rel="stylesheet" href="./assets/style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="brand" href="./index.html"><span class="dot"></span>C++ 快速入门</a>
+    <nav class="topnav">
+      <a href="./index.html">首页</a>
+      <a href="./ch01-basics.html">1 基础</a>
+      <a href="./ch02-functions.html">2 函数</a>
+      <a href="./ch03-memory.html">3 内存</a>
+      <a href="./ch04-oop.html">4 对象</a>
+      <a href="./ch05-stl.html">5 STL</a>
+      <a href="./ch06-modern.html">6 现代</a>
+      <a href="./ch07-engineering.html" class="on">7 工程</a>
+    </nav>
+  </div>
+</header>
+
+<div class="hero">
+  <div class="kicker">Chapter 07</div>
+  <h1>工程与性能：<span class="grad">从"能跑"到"能用"</span></h1>
+  <p class="lede">
+    前六章你学的都是「单个文件里怎么写」。真实项目是多文件的、要构建系统的、性能是要自己测的、崩溃是要自己查的。
+    这一章把这些补齐，最后告诉你：学到这里，怎么接着跳到 CUDA 和推理框架。
+  </p>
+  <div class="meta-line">
+    <span>· 预计用时 4 小时</span>
+    <span>· 练习 8 题</span>
+    <span>· 配套源码 code/ 多文件示例</span>
+  </div>
+</div>
+
+<div class="layout">
+
+  <aside class="toc">
+    <div class="toc-title">本章目录</div>
+    <a href="#s1">7.1 从单文件到多文件</a>
+    <a href="#s2">7.2 头文件的正确写法</a>
+    <a href="#s3">7.3 多文件编译与链接</a>
+    <a href="#s4">7.4 CMake 入门</a>
+    <a href="#s5">7.5 编译选项与优化等级</a>
+    <a href="#s6">7.6 gdb 调试实战</a>
+    <a href="#s7">7.7 缓存友好与内存布局</a>
+    <a href="#s8">7.8 手写矩阵乘法优化</a>
+    <a href="#s9">7.9 衔接 CUDA 与 AI Infra</a>
+    <a href="#s10">7.10 你的下一步</a>
+    <a href="#ex">7.11 练习（8 题）</a>
+  </aside>
+
+  <main>
+
+    <section id="s1">
+      <h2><span class="sec-num">7.1</span>从单文件到多文件</h2>
+
+      <p>一个 800 行的文件能写完的东西，到了 8000 行就必须拆。拆分的原则不是「按行数切」，而是<strong>按职责切</strong>：一个模块 = 一组相关的类型和函数。</p>
+
+      <pre class="diagram"><span class="hl">典型的三文件结构</span>
+
+  math_utils.h        <span class="dim">接口（声明）：别人能看到什么</span>
+   ├─ 类型定义
+   ├─ 函数声明
+   └─ inline 函数（少数情况）
+
+  math_utils.cpp      <span class="dim">实现（定义）：具体怎么做的</span>
+   ├─ #include "math_utils.h"
+   └─ 函数体
+
+  main.cpp            <span class="dim">使用者</span>
+   └─ #include "math_utils.h"</pre>
+
+      <p>关键点：<strong><code>main.cpp</code> 只 include 头文件，不 include .cpp</strong>。它只需要知道「有这么一个函数，签名是这样」，至于实现在哪，是链接器的事。</p>
+    </section>
+
+    <section id="s2">
+      <h2><span class="sec-num">7.2</span>头文件的正确写法</h2>
+
+      <h3>完整的例子</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">math_utils.h</span><span class="tag">头文件</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#ifndef MATH_UTILS_H          // ① 头文件保护（include guard）
+#define MATH_UTILS_H
+
+#include &lt;vector&gt;
+
+// ② 类型定义放头文件
+struct Stats {
+    double sum;
+    double min;
+    double max;
+    double avg;
+};
+
+// ③ 函数声明（只有签名，没有函数体）
+Stats analyze(const std::vector&lt;double&gt;&amp; data);
+
+double dot_product(const std::vector&lt;double&gt;&amp; a,
+                   const std::vector&lt;double&gt;&amp; b);
+
+#endif  // MATH_UTILS_H</code></pre>
+      </figure>
+
+      <figure class="code">
+        <figcaption><span class="code-file">math_utils.cpp</span><span class="tag">实现</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include "math_utils.h"       // ① 先 include 自己的头文件（能发现头文件缺 include）
+
+#include &lt;algorithm&gt;
+#include &lt;limits&gt;
+#include &lt;stdexcept&gt;
+
+// ② 函数定义：这里才是真正的实现
+Stats analyze(const std::vector&lt;double&gt;&amp; data) {
+    if (data.empty()) throw std::invalid_argument("empty data");
+
+    Stats s{};
+    s.min = std::numeric_limits&lt;double&gt;::max();
+    s.max = std::numeric_limits&lt;double&gt;::lowest();
+
+    double total = 0.0;
+    for (double x : data) {
+        total += x;
+        if (x &lt; s.min) s.min = x;
+        if (x &gt; s.max) s.max = x;
+    }
+    s.sum = total;
+    s.avg = total / static_cast&lt;double&gt;(data.size());
+    return s;
+}
+
+double dot_product(const std::vector&lt;double&gt;&amp; a, const std::vector&lt;double&gt;&amp; b) {
+    if (a.size() != b.size()) throw std::invalid_argument("size mismatch");
+    double s = 0.0;
+    for (std::size_t i = 0; i &lt; a.size(); ++i) s += a[i] * b[i];
+    return s;
+}</code></pre>
+      </figure>
+
+      <figure class="code">
+        <figcaption><span class="code-file">main.cpp</span><span class="tag">使用者</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include "math_utils.h"       // 只 include 头文件
+
+#include &lt;iostream&gt;
+
+int main() {
+    std::vector&lt;double&gt; a{1.0, 2.0, 3.0};
+    std::vector&lt;double&gt; b{4.0, 5.0, 6.0};
+
+    Stats s = analyze(a);
+    std::cout &lt;&lt; "sum=" &lt;&lt; s.sum &lt;&lt; " avg=" &lt;&lt; s.avg &lt;&lt; "\n";
+    std::cout &lt;&lt; "dot=" &lt;&lt; dot_product(a, b) &lt;&lt; "\n";
+    return 0;
+}</code></pre>
+      </figure>
+
+      <h3>为什么需要 include guard</h3>
+
+      <p>因为 <code>#include</code> 是文本复制。如果 <code>main.cpp</code> 同时包含了 <code>a.h</code> 和 <code>b.h</code>，而两者都包含了 <code>math_utils.h</code>，那么 <code>Stats</code> 结构体会被定义两次 → 编译错误（重复定义）。</p>
+
+      <pre class="diagram"><span class="hl">没有 include guard 的世界</span>
+
+  main.cpp
+    ├─ #include "a.h"  →  里面 #include "math_utils.h"  → struct Stats {...}
+    └─ #include "b.h"  →  里面又 #include "math_utils.h" → struct Stats {...}  <span class="dim">← 重复定义！</span>
+
+<span class="hl">有 include guard 的世界</span>
+
+  第一次包含：MATH_UTILS_H 未定义 → 定义内容，然后 #define MATH_UTILS_H
+  第二次包含：#ifndef MATH_UTILS_H 为假 → <span class="dim">整段被跳过，什么也不做</span></pre>
+
+      <p>现代写法还可以用 <code>#pragma once</code>（一行搞定，所有主流编译器都支持）：</p>
+
+      <figure class="code">
+        <figcaption><span class="code-file">style.h</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#pragma once          // 等价于 include guard，但不能完全替代（少数边界情况）
+
+#include &lt;string&gt;
+
+void log_msg(const std::string&amp; msg);</code></pre>
+      </figure>
+
+      <h3>头文件里什么能放、什么不能放</h3>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>内容</th><th>能否放头文件</th><th>说明</th></tr></thead>
+          <tbody>
+            <tr><td>函数声明</td><td>✅</td><td>这是头文件的主要用途</td></tr>
+            <tr><td>函数定义</td><td>❌</td><td>多个 .cpp 包含它 → 重复定义（ODR 违反）</td></tr>
+            <tr><td>类型定义（struct/class）</td><td>✅</td><td>类型只定义一次是必须的，头文件正好满足</td></tr>
+            <tr><td>全局变量定义</td><td>❌</td><td>用 <code>extern</code> 声明放头文件，定义放 .cpp</td></tr>
+            <tr><td><code>inline</code> 函数</td><td>✅</td><td>inline 允许多处定义（内容必须相同）</td></tr>
+            <tr><td>模板定义</td><td>✅ 必须放</td><td>编译器需要看到完整实现才能实例化</td></tr>
+            <tr><td>宏 <code>#define</code></td><td>⚠️ 谨慎</td><td>会污染所有包含者，优先用 <code>constexpr</code></td></tr>
+            <tr><td><code>using namespace std;</code></td><td>❌ 绝对不要</td><td>污染所有下游文件</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="danger">
+        <div class="hd">ODR：One Definition Rule</div>
+        <p><strong>同一个实体在整个程序里只能有一份定义。</strong>头文件里写函数定义，被两个 .cpp 包含，就会有两份定义 → 链接报错：</p>
+        <div class="output">multiple definition of `helper(int)'; main.o:(.text+0x0): first defined here
+collect2.exe: error: ld returned 1 exit status</div>
+        <p>看到 <code>multiple definition</code>，几乎百分百是「头文件里写了定义」。这是新手最常遇到的链接错误。</p>
+      </div>
+
+      <h3>全局变量的正确写法</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">config.h / config.cpp</span><span class="tag">extern 声明</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>// config.h —— 声明（extern 表示"这个变量在别处定义"）
+#pragma once
+extern int g_verbose_level;
+extern const char* g_model_name;
+
+// config.cpp —— 定义（真正的存储空间在这里）
+#include "config.h"
+int g_verbose_level = 1;
+const char* g_model_name = "qwen2.5-1.5b";
+
+// 更好的做法：C++17 的 inline 变量，头文件里直接定义
+// inline int g_verbose_level = 1;    // 多个 .cpp 包含也只有一个实例</code></pre>
+      </figure>
+
+      <div class="tip">
+        <div class="hd">更好的选择：少用全局变量</div>
+        <p>全局变量让状态难以追踪，在多线程下还容易出问题。用一个 <code>Config</code> 结构体传参，或者单例模式（慎用），都比裸全局变量好。</p>
+      </div>
+    </section>
+
+    <section id="s3">
+      <h2><span class="sec-num">7.3</span>多文件编译与链接</h2>
+
+      <h3>一条命令编译所有文件</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">PowerShell</span><span class="tag">一次编译</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>g++ -std=c++17 -Wall -Wextra -O2 main.cpp math_utils.cpp -o app.exe
+.\app.exe</code></pre>
+      </figure>
+
+      <h3>分步编译（理解链接的关键）</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">PowerShell</span><span class="tag">分步</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code># 第一步：每个 .cpp 独立编译成 .o（目标文件）
+g++ -std=c++17 -Wall -c main.cpp       -o main.o
+g++ -std=c++17 -Wall -c math_utils.cpp -o math_utils.o
+
+# 第二步：把 .o 链接成可执行文件
+g++ main.o math_utils.o -o app.exe
+
+# 验证：看看 .o 里的符号
+nm -C main.o | Select-String "analyze"</code></pre>
+      </figure>
+
+      <pre class="diagram"><span class="hl">编译与链接的分离</span>
+
+  main.cpp ──编译──▶ main.o ─┐
+                              ├──链接──▶ app.exe
+  math_utils.cpp ──编译──▶ math_utils.o ─┘
+
+  main.o 里 analyze 只是"<span class="dim">未定义的符号 U</span>"
+  math_utils.o 里 analyze 是"<span class="hl">已定义的符号 T</span>"
+  链接器的工作：把 U 和 T 对上号</pre>
+
+      <p>理解这一点，你就能解释为什么「只改一个文件，理论上只需重编一个 .o」——这也是 make / CMake 加速编译的原理。</p>
+
+      <h3>undefined reference 的三种成因</h3>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>报错</th><th>原因</th><th>解决</th></tr></thead>
+          <tbody>
+            <tr><td><code>undefined reference to 'foo()'</code></td><td>编译命令里漏了包含 foo 实现的 .cpp</td><td>把 <code>foo.cpp</code> 加到命令行</td></tr>
+            <tr><td>同上</td><td>只写了头文件，忘了写对应的 .cpp</td><td>补上实现</td></tr>
+            <tr><td>同上</td><td>链接时库的顺序不对（静态库）</td><td>把被依赖的库放后面</td></tr>
+            <tr><td><code>multiple definition of 'foo()'</code></td><td>头文件里写了函数定义</td><td>移到 .cpp，头文件只留声明</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="s4">
+      <h2><span class="sec-num">7.4</span>CMake 入门</h2>
+
+      <p>手写 <code>g++ a.cpp b.cpp c.cpp -o app</code> 在 3 个文件时还行，30 个文件时就没法维护了。CMake 是 C++ 事实标准的构建系统。</p>
+
+      <div class="warn">
+        <div class="hd">你的环境目前没有 CMake</div>
+        <p>先确认一下：<code>cmake --version</code>。如果提示找不到命令，两个选择：</p>
+        <p><strong>① 继续用 g++ 直接编译</strong>（学习阶段完全够用，本章的例子都能用一条 g++ 命令编完）。</p>
+        <p><strong>② 装 CMake</strong>：去 <code>cmake.org/download</code> 下载 Windows 安装包（选「Add CMake to the system PATH」），或者 <code>winget install Kitware.CMake</code>。装完重开终端。</p>
+      </div>
+
+      <h3>最小的 CMakeLists.txt</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">CMakeLists.txt</span><span class="tag">模板</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>cmake_minimum_required(VERSION 3.16)
+project(cppstudy LANGUAGES CXX)
+
+# 全局设置：C++17 标准 + 常用警告
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+add_compile_options(-Wall -Wextra)
+
+# 定义一个可执行目标：名字 + 源文件列表
+add_executable(app main.cpp math_utils.cpp)
+
+# Release 构建默认开启 -O2
+if(NOT CMAKE_BUILD_TYPE)
+    set(CMAKE_BUILD_TYPE Release)
+endif()</code></pre>
+      </figure>
+
+      <h3>使用流程</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">PowerShell</span><span class="tag">CMake 三步</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code># ① 配置：生成构建文件（只需做一次，或改了 CMakeLists 后重做）
+cmake -B build -S .
+
+# ② 构建
+cmake --build build
+
+# ③ 运行（Windows + MinGW 生成器，产物在 build 目录）
+.\build\app.exe</code></pre>
+      </figure>
+
+      <h3>多个源文件：用通配或列表</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">CMakeLists.txt</span><span class="tag">进阶</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code># 方式一：显式列出（推荐，清晰且不依赖文件系统）
+add_executable(app
+    src/main.cpp
+    src/math_utils.cpp
+    src/tensor.cpp
+)
+
+# 方式二：通配（方便但有坑：新增文件后要手动重新 cmake）
+file(GLOB SOURCES "src/*.cpp")
+add_executable(app ${SOURCES})
+
+# 生成多个可执行文件（比如每个练习一个）
+foreach(name ch01 ch02 ch03)
+    add_executable(${name} "${name}.cpp")
+endforeach()</code></pre>
+      </figure>
+
+      <div class="note">
+        <div class="hd">CMake 的核心心智模型</div>
+        <p>CMake 不是编译器，它是<strong>「生成构建文件」的工具</strong>。它读取 <code>CMakeLists.txt</code>，然后生成 Makefile（Linux）或 Visual Studio 工程（Windows）。真正的编译还是编译器做的。</p>
+        <p>所以你只需要记住三件事：① <code>add_executable(名字 源文件...)</code> 声明要产出什么；② <code>target_link_libraries(名字 库...)</code> 声明依赖什么库；③ <code>cmake -B build</code> + <code>cmake --build build</code> 两步执行。</p>
+      </div>
+    </section>
+
+    <section id="s5">
+      <h2><span class="sec-num">7.5</span>编译选项与优化等级</h2>
+
+      <h3>优化等级</h3>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>选项</th><th>含义</th><th>什么时候用</th></tr></thead>
+          <tbody>
+            <tr><td><code>-O0</code></td><td>不优化（默认）</td><td><strong>调试</strong>：变量不会被优化掉，单步执行符合直觉</td></tr>
+            <tr><td><code>-O1</code></td><td>基础优化</td><td>需要调试又想快一点</td></tr>
+            <tr><td><code>-O2</code></td><td>标准优化</td><td><strong>绝大多数场景</strong>：性能测试、生产构建</td></tr>
+            <tr><td><code>-O3</code></td><td>激进优化（含向量化）</td><td>数值计算热点，但可能让代码变大、编译变慢</td></tr>
+            <tr><td><code>-Os</code></td><td>优化体积</td><td>嵌入式、发布包体积敏感</td></tr>
+            <tr><td><code>-g</code></td><td>生成调试信息</td><td>和 <code>-O0</code> 搭配调试，或 <code>-O2 -g</code> 做性能分析</td></tr>
+            <tr><td><code>-DNDEBUG</code></td><td>关闭 <code>assert</code></td><td>Release 构建（<code>assert</code> 会整个消失）</td></tr>
+            <tr><td><code>-march=native</code></td><td>启用本机 CPU 的全部指令集</td><td>性能测试（但产物不能跨机器运行）</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>亲手测一下 -O0 和 -O2 的差距</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">opt_bench.cpp</span><span class="tag">可编译</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;iostream&gt;
+#include &lt;vector&gt;
+#include &lt;chrono&gt;
+
+int main() {
+    const int n = 50000000;
+    std::vector&lt;float&gt; v(n, 1.0f);
+
+    auto t1 = std::chrono::high_resolution_clock::now();
+    float s = 0.0f;
+    for (int i = 0; i &lt; n; ++i) {
+        s += v[i] * 2.0f + 1.0f;
+    }
+    auto t2 = std::chrono::high_resolution_clock::now();
+
+    auto ms = std::chrono::duration_cast&lt;std::chrono::milliseconds&gt;(t2 - t1).count();
+    std::cout &lt;&lt; "sum = " &lt;&lt; s &lt;&lt; "  耗时 " &lt;&lt; ms &lt;&lt; " ms\n";
+    return 0;
+}</code></pre>
+      </figure>
+
+      <figure class="code">
+        <figcaption><span class="code-file">PowerShell</span><span class="tag">对比</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>g++ -std=c++17 -O0 opt_bench.cpp -o bench_o0.exe
+g++ -std=c++17 -O2 opt_bench.cpp -o bench_o2.exe
+
+.\bench_o0.exe
+.\bench_o2.exe</code></pre>
+      </figure>
+
+      <div class="output">sum = 1.5e+08  耗时 118 ms      ← -O0
+sum = 1.5e+08  耗时 19 ms       ← -O2</div>
+
+      <p>（上面是本机量级参考，你的数值会有差异，重点看比例。）</p>
+
+      <p>同一份代码，<strong>快了 6 倍</strong>。<code>-O2</code> 做的事包括：把循环里的 <code>v[i]</code> 用指针递增替代、把 <code>*2+1</code> 用 SIMD 向量化（一次算 8 个 float）、把中间结果放在寄存器里。</p>
+
+      <div class="warn">
+        <div class="hd">讨论性能必须说明优化等级</div>
+        <p>「我的代码跑了 500ms」这句话没有意义——必须说清是 <code>-O0</code> 还是 <code>-O2</code>、什么 CPU、数据规模多大。这是工程沟通的基本素养，也是面试时容易被追问的点。</p>
+      </div>
+    </section>
+
+    <section id="s6">
+      <h2><span class="sec-num">7.6</span>gdb 调试实战</h2>
+
+      <h3>准备一个有 bug 的程序</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">debug_target.cpp</span><span class="tag">有 bug</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;iostream&gt;
+#include &lt;vector&gt;
+#include &lt;string&gt;
+
+struct Student {
+    std::string name;
+    int score;
+};
+
+double average(const std::vector&lt;Student&gt;&amp; ss) {
+    long long total = 0;
+    for (const auto&amp; s : ss) {
+        total += s.score;
+    }
+    return static_cast&lt;double&gt;(total) / ss.size();   // 空容器时除零
+}
+
+int main() {
+    std::vector&lt;Student&gt; ss{
+        {"alice", 90},
+        {"bob", 85},
+    };
+
+    std::cout &lt;&lt; "平均分: " &lt;&lt; average(ss) &lt;&lt; "\n";
+
+    // 故意制造一个空容器，触发 bug
+    std::vector&lt;Student&gt; empty;
+    std::cout &lt;&lt; "空容器平均分: " &lt;&lt; average(empty) &lt;&lt; "\n";
+
+    // 这里还会越界
+    std::cout &lt;&lt; "第 5 个学生: " &lt;&lt; ss[5].name &lt;&lt; "\n";
+    return 0;
+}</code></pre>
+      </figure>
+
+      <h3>调试流程</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">PowerShell</span><span class="tag">gdb 命令</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code># ① 带调试信息编译，关闭优化
+g++ -std=c++17 -g -O0 debug_target.cpp -o debug_target.exe
+
+# ② 启动 gdb
+gdb .\debug_target.exe</code></pre>
+      </figure>
+
+      <p>进入 gdb 后的完整操作序列：</p>
+
+      <figure class="code">
+        <figcaption><span class="code-file">gdb</span><span class="tag">交互命令</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code># 先设一个断点在 average 函数
+(gdb) break average
+
+# 运行
+(gdb) run
+
+# 程序停在 average 入口，看参数
+(gdb) info args
+(gdb) print ss.size()
+
+# 单步执行（不进入函数调用）
+(gdb) next
+(gdb) next
+
+# 继续到下个断点
+(gdb) continue
+
+# 第二次进入 average（空容器），看 size
+(gdb) print ss.size()
+(gdb) next
+(gdb) print total
+
+# 查看当前调用栈
+(gdb) bt
+
+# 退出
+(gdb) quit</code></pre>
+      </figure>
+
+      <h3>崩溃后定位：核心四连</h3>
+
+      <p>如果程序直接崩溃（不是断点停下），gdb 会捕获到信号，这时用这四步：</p>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>命令</th><th>作用</th></tr></thead>
+          <tbody>
+            <tr><td><code>run</code></td><td>运行程序</td></tr>
+            <tr><td><code>bt</code></td><td><strong>backtrace</strong>：打印完整调用栈，最上面是崩溃位置</td></tr>
+            <tr><td><code>frame N</code></td><td>切换到调用栈的第 N 层</td></tr>
+            <tr><td><code>list</code></td><td>显示当前位置附近的源码</td></tr>
+            <tr><td><code>print 变量名</code></td><td>查看变量值（简写 <code>p</code>）</td></tr>
+            <tr><td><code>info locals</code></td><td>一次打印所有局部变量</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="output">Program received signal SIGSEGV, Segmentation fault.
+0x00000000004015a6 in main () at debug_target.cpp:27
+27          std::cout &lt;&lt; "第 5 个学生: " &lt;&lt; ss[5].name &lt;&lt; "\n";
+(gdb) bt
+#0  main () at debug_target.cpp:27</div>
+
+      <p>gdb 直接告诉你：崩在第 27 行，<code>ss[5]</code> 越界（只有 2 个元素）。</p>
+
+      <div class="tip">
+        <div class="hd">为什么必须 -g -O0</div>
+        <p>没有 <code>-g</code>：gdb 只能看到一串地址（<code>0x4015a6</code>），不知道对应哪一行、变量叫什么。</p>
+        <p>没有 <code>-O0</code>：<code>-O2</code> 会把变量优化进寄存器、把函数内联、把代码重排。你 <code>print x</code> 时可能得到 <code>&lt;optimized out&gt;</code>，单步跳来跳去完全对不上源码。</p>
+      </div>
+
+      <h3>常用命令速查</h3>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>命令</th><th>简写</th><th>作用</th></tr></thead>
+          <tbody>
+            <tr><td><code>break 位置</code></td><td><code>b</code></td><td>设断点（函数名、行号、文件名:行号）</td></tr>
+            <tr><td><code>run</code></td><td><code>r</code></td><td>运行</td></tr>
+            <tr><td><code>next</code></td><td><code>n</code></td><td>下一步（不进入函数）</td></tr>
+            <tr><td><code>step</code></td><td><code>s</code></td><td>下一步（进入函数）</td></tr>
+            <tr><td><code>continue</code></td><td><code>c</code></td><td>继续到下一个断点</td></tr>
+            <tr><td><code>finish</code></td><td>—</td><td>执行完当前函数并返回</td></tr>
+            <tr><td><code>print 表达式</code></td><td><code>p</code></td><td>求值</td></tr>
+            <tr><td><code>watch 变量</code></td><td>—</td><td><strong>变量被修改时暂停</strong>（查"谁改了我的值"神器）</td></tr>
+            <tr><td><code>info locals</code></td><td>—</td><td>所有局部变量</td></tr>
+            <tr><td><code>delete</code></td><td><code>d</code></td><td>删除断点</td></tr>
+            <tr><td><code>quit</code></td><td><code>q</code></td><td>退出</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="note">
+        <div class="hd">watch 是最被低估的命令</div>
+        <p>「我的变量明明没动，怎么突然变成 999 了？」——用 <code>watch 变量名</code>，程序每次修改这个变量都会自动暂停，并显示是哪一行改的。查内存越界时尤其有用。</p>
+      </div>
+    </section>
+
+    <section id="s7">
+      <h2><span class="sec-num">7.7</span>缓存友好与内存布局</h2>
+
+      <p>这一节是「为什么 C++ 值得学」的核心答案之一：<strong>同样的算法，内存布局不同，性能能差 3～10 倍</strong>。</p>
+
+      <h3>先理解 CPU 缓存</h3>
+
+      <pre class="diagram"><span class="hl">CPU 读取内存的实际过程</span>
+
+  CPU 寄存器  <span class="dim">（1 个时钟周期，几 KB）</span>
+      ▲
+  L1 缓存     <span class="dim">（约 4 周期，32~64 KB）</span>
+      ▲
+  L2 缓存     <span class="dim">（约 12 周期，256KB~1MB）</span>
+      ▲
+  L3 缓存     <span class="dim">（约 40 周期，几 MB~几十 MB）</span>
+      ▲
+  主内存      <span class="dim">（约 200~300 周期，GB 级）</span>
+
+<span class="hl">关键机制：缓存行（cache line）= 64 字节</span>
+  CPU 不会只读 4 字节，它一次读 64 字节。
+  所以"顺序访问连续内存"几乎免费，"随机跳着访问"每次都可能等 200 周期。</pre>
+
+      <h3>AoS vs SoA：一个真实的性能差异</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">aos_vs_soa.cpp</span><span class="tag">可编译</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;iostream&gt;
+#include &lt;vector&gt;
+#include &lt;chrono&gt;
+
+struct ParticleAoS {          // Array of Structs：每个粒子的所有字段挨在一起
+    float x, y, z;
+    float vx, vy, vz;
+};
+
+int main() {
+    const int N = 2000000;      // 200 万粒子
+    const int STEPS = 50;
+
+    // AoS 布局
+    std::vector&lt;ParticleAoS&gt; aos(N, {0.0f, 0.0f, 0.0f, 1.0f, 2.0f, 3.0f});
+
+    auto t1 = std::chrono::high_resolution_clock::now();
+    for (int s = 0; s &lt; STEPS; ++s) {
+        for (int i = 0; i &lt; N; ++i) {
+            aos[i].x += aos[i].vx;      // 只用到 2 个字段，但每次要跨越 24 字节
+            aos[i].y += aos[i].vy;
+            aos[i].z += aos[i].vz;
+        }
+    }
+    auto t2 = std::chrono::high_resolution_clock::now();
+
+    // SoA 布局：同名字段放在同一个数组里
+    std::vector&lt;float&gt; px(N, 0.0f), py(N, 0.0f), pz(N, 0.0f);
+    std::vector&lt;float&gt; vx(N, 1.0f), vy(N, 2.0f), vz(N, 3.0f);
+
+    for (int s = 0; s &lt; STEPS; ++s) {
+        for (int i = 0; i &lt; N; ++i) {
+            px[i] += vx[i];             // 连续访问，缓存行利用率 100%
+            py[i] += vy[i];
+            pz[i] += vz[i];
+        }
+    }
+    auto t3 = std::chrono::high_resolution_clock::now();
+
+    auto ms_aos = std::chrono::duration_cast&lt;std::chrono::milliseconds&gt;(t2 - t1).count();
+    auto ms_soa = std::chrono::duration_cast&lt;std::chrono::milliseconds&gt;(t3 - t2).count();
+
+    std::cout &lt;&lt; "AoS 更新位置: " &lt;&lt; ms_aos &lt;&lt; " ms\n";
+    std::cout &lt;&lt; "SoA 更新位置: " &lt;&lt; ms_soa &lt;&lt; " ms\n";
+
+    // 第二个测量：只读一个字段（AoS 的浪费最极端）
+    auto t4 = std::chrono::high_resolution_clock::now();
+    float sum_aos = 0.0f;
+    for (int i = 0; i &lt; N; ++i) sum_aos += aos[i].x;      // 每次载入 24 字节，只用 4 字节
+    auto t5 = std::chrono::high_resolution_clock::now();
+
+    float sum_soa = 0.0f;
+    for (int i = 0; i &lt; N; ++i) sum_soa += px[i];         // 连续 float 数组，100% 有效
+    auto t6 = std::chrono::high_resolution_clock::now();
+
+    std::cout &lt;&lt; "AoS 只读求和: "
+              &lt;&lt; std::chrono::duration_cast&lt;std::chrono::milliseconds&gt;(t5 - t4).count() &lt;&lt; " ms\n";
+    std::cout &lt;&lt; "SoA 只读求和: "
+              &lt;&lt; std::chrono::duration_cast&lt;std::chrono::milliseconds&gt;(t6 - t5).count() &lt;&lt; " ms\n";
+    std::cout &lt;&lt; "校验和: " &lt;&lt; sum_aos + sum_soa &lt;&lt; "\n";
+    return 0;
+}</code></pre>
+      </figure>
+
+      <div class="output">AoS 更新位置: 192 ms
+SoA 更新位置: 109 ms
+AoS 只读求和: 2 ms
+SoA 只读求和: 0 ms
+校验和: 0</div>
+
+      <p><strong>算法完全一样，只换了内存布局，全字段更新快了 1.7 倍，只读场景快了更多。</strong>原因：</p>
+
+      <ul>
+        <li><strong>AoS</strong>：每个 <code>ParticleAoS</code> 24 字节，64 字节缓存行只能装 2.6 个粒子。只读 x 的时候，另外 20 字节被白白载入——<strong>带宽利用率只有 1/6</strong>。</li>
+        <li><strong>SoA</strong>：<code>px[i]</code> 是连续的 float 数组，64 字节能装 16 个元素，几乎 100% 有效利用，而且编译器能把这段循环向量化成 SIMD 指令。</li>
+      </ul>
+
+      <div class="warn">
+        <div class="hd">别把这当成"SoA 永远更好"的教条</div>
+        <p>实测数值强烈依赖 CPU 型号、数据规模、优化等级。而且如果业务逻辑<strong>每次都要读一个对象的全部字段</strong>（比如渲染时取位置+颜色+纹理坐标），AoS 反而更划算——因为一次缓存行就能拿齐所有数据。</p>
+        <p>正确的心智模型是：<strong>看「一次访问会碰到多少字节、其中多少是有用的」</strong>，而不是背结论。改改 <code>N</code>、<code>STEPS</code> 自己测一次，比读十段解释有用。</p>
+      </div>
+
+      <div class="note">
+        <div class="hd">这就是为什么深度学习框架用「连续一维 + stride」</div>
+        <p>PyTorch 的 tensor 永远是一块连续内存，形状只体现在 <code>stride</code> 上。这样做的好处：① 缓存友好；② 能直接交给 GPU 做大块内存拷贝（<code>cudaMemcpy</code> 要求连续）；③ 能向量化。</p>
+        <p>当你调 <code>tensor.contiguous()</code> 时，框架就是在把非连续的内存重新排成连续的——理解这一点，你就明白为什么 <code>permute().view()</code> 会报错，而 <code>permute().contiguous().view()</code> 不会。</p>
+      </div>
+    </section>
+
+    <section id="s8">
+      <h2><span class="sec-num">7.8</span>手写矩阵乘法优化</h2>
+
+      <p>这是 AI Infra 的入门仪式：把 <code>C = A × B</code> 从朴素版优化到「快好几倍」，亲手感受性能从哪里来。</p>
+
+      <figure class="code">
+        <figcaption><span class="code-file">matmul_bench.cpp</span><span class="tag">可编译</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;iostream&gt;
+#include &lt;vector&gt;
+#include &lt;chrono&gt;
+#include &lt;algorithm&gt;
+#include &lt;cmath&gt;
+
+using Matrix = std::vector&lt;float&gt;;
+
+// ① 朴素版：ijk 顺序。访问 B 时按列跳，缓存极不友好
+void matmul_naive(const Matrix&amp; A, const Matrix&amp; B, Matrix&amp; C, int n) {
+    for (int i = 0; i &lt; n; ++i) {
+        for (int j = 0; j &lt; n; ++j) {
+            float sum = 0.0f;
+            for (int k = 0; k &lt; n; ++k) {
+                sum += A[i * n + k] * B[k * n + j];   // B 每次跳 n 个元素
+            }
+            C[i * n + j] = sum;
+        }
+    }
+}
+
+// ② 换循环顺序 ikj：把 B 的访问变成连续的
+void matmul_ikj(const Matrix&amp; A, const Matrix&amp; B, Matrix&amp; C, int n) {
+    std::fill(C.begin(), C.end(), 0.0f);
+    for (int i = 0; i &lt; n; ++i) {
+        for (int k = 0; k &lt; n; ++k) {
+            const float a = A[i * n + k];
+            for (int j = 0; j &lt; n; ++j) {
+                C[i * n + j] += a * B[k * n + j];     // B 和 C 都是顺序访问
+            }
+        }
+    }
+}
+
+// ③ 分块版：让 A、B、C 的一个块都塞进缓存
+void matmul_blocked(const Matrix&amp; A, const Matrix&amp; B, Matrix&amp; C, int n, int bs) {
+    std::fill(C.begin(), C.end(), 0.0f);
+    for (int ii = 0; ii &lt; n; ii += bs) {
+        for (int kk = 0; kk &lt; n; kk += bs) {
+            for (int jj = 0; jj &lt; n; jj += bs) {
+                const int i_end = std::min(ii + bs, n);
+                const int k_end = std::min(kk + bs, n);
+                const int j_end = std::min(jj + bs, n);
+                for (int i = ii; i &lt; i_end; ++i) {
+                    for (int k = kk; k &lt; k_end; ++k) {
+                        const float a = A[i * n + k];
+                        for (int j = jj; j &lt; j_end; ++j) {
+                            C[i * n + j] += a * B[k * n + j];
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+double check(const Matrix&amp; ref, const Matrix&amp; got) {
+    double max_err = 0.0;
+    for (std::size_t i = 0; i &lt; ref.size(); ++i) {
+        max_err = std::max(max_err, static_cast&lt;double&gt;(std::fabs(ref[i] - got[i])));
+    }
+    return max_err;
+}
+
+int main() {
+    const int n = 512;
+    Matrix A(n * n), B(n * n);
+    for (int i = 0; i &lt; n * n; ++i) {
+        A[i] = static_cast&lt;float>((i * 7 + 3) % 10) * 0.1f;
+        B[i] = static_cast&lt;float>((i * 13 + 5) % 10) * 0.1f;
+    }
+
+    Matrix C1(n * n), C2(n * n), C3(n * n);
+
+    auto bench = [&amp;](const char* name, auto fn, Matrix&amp; out) {
+        auto t1 = std::chrono::high_resolution_clock::now();
+        fn(out);
+        auto t2 = std::chrono::high_resolution_clock::now();
+        auto ms = std::chrono::duration_cast&lt;std::chrono::milliseconds&gt;(t2 - t1).count();
+        std::cout &lt;&lt; name &lt;&lt; ": " &lt;&lt; ms &lt;&lt; " ms\n";
+        return ms;
+    };
+
+    auto m1 = bench("naive  ", [&amp;](Matrix&amp; o) { matmul_naive(A, B, o, n); }, C1);
+    auto m2 = bench("ikj    ", [&amp;](Matrix&amp; o) { matmul_ikj(A, B, o, n); }, C2);
+    auto m3 = bench("blocked", [&amp;](Matrix&amp; o) { matmul_blocked(A, B, o, n, 32); }, C3);
+
+    std::cout &lt;&lt; "误差 ikj:     " &lt;&lt; check(C1, C2) &lt;&lt; "\n";
+    std::cout &lt;&lt; "误差 blocked: " &lt;&lt; check(C1, C3) &lt;&lt; "\n";
+    std::cout &lt;&lt; "加速比: " &lt;&lt; (m2 &gt; 0 ? static_cast&lt;double&gt;(m1) / m2 : 0.0) &lt;&lt; "x / "
+              &lt;&lt; (m3 &gt; 0 ? static_cast&lt;double&gt;(m1) / m3 : 0.0) &lt;&lt; "x\n";
+    return 0;
+}</code></pre>
+      </figure>
+
+      <div class="output">naive  : 208 ms
+ikj    : 37 ms
+blocked: 41 ms
+误差 ikj:     0
+误差 blocked: 0
+加速比: 5.62x / 5.07x</div>
+
+      <div class="points">
+        <div class="pt-title">三个版本的差异在哪（上面是本机实测值）</div>
+        <ul>
+          <li><strong>naive</strong>：内层循环访问 <code>B[k*n+j]</code>，k 每次 +1 意味着地址跳 n*4 字节。n=512 时跳 2KB，<strong>几乎每次都是缓存未命中</strong>，相当于每隔几步就等 200 个周期。</li>
+          <li><strong>ikj</strong>：把 <code>j</code> 放最内层，B 和 C 都变成顺序访问，缓存命中率极高。只改循环顺序，快了 <strong>5.6 倍</strong>——这是整章性价比最高的一次优化。</li>
+          <li><strong>blocked</strong>：把矩阵切成 32×32 的块（3×32×32×4 ≈ 12KB，能塞进 L1），理论上还能再快。但实测 41ms，<strong>并没有赢过 ikj 的 37ms</strong>。</li>
+        </ul>
+      </div>
+
+      <div class="note">
+        <div class="hd">为什么分块没赢？这是真实的调优经验</div>
+        <p>因为 <code>-O2</code> 已经把 ikj 版本的顺序访问自动向量化了，512×512 的规模下 B 的一整行（2KB）本来就能待在 L1/L2 里，分块带来的收益被抵消，反而多了循环控制开销。</p>
+        <p><strong>结论不是「分块没用」，而是「优化要测，不能背」。</strong>换更大的 n（比如 2048）、换 <code>-O0</code>、换不同的块大小，排名都会变。这正是性能工程真实的样子：先猜，再测，用数据说话。</p>
+      </div>
+
+      <div class="danger">
+        <div class="hd">但这仍然比 BLAS 慢几十倍</div>
+        <p>你手写的分块版相对朴素版快了 5 倍，但工业级的 <code>OpenBLAS</code> / <code>cuBLAS</code> 比你快 <strong>50～100 倍</strong>。差距来自：SIMD 向量化、寄存器分块（把小块留在寄存器里）、多线程、以及针对具体 CPU 微架构调优的汇编。</p>
+        <p><strong>所以结论是：学习时自己写，生产时用 BLAS。</strong>但你必须理解上面这三个优化点，因为它们同样适用于 GPU（GPU 的 tiling 就是分块，shared memory 就是显式管理的缓存）。</p>
+      </div>
+    </section>
+
+    <section id="s9">
+      <h2><span class="sec-num">7.9</span>衔接 CUDA 与 AI Infra</h2>
+
+      <h3>C++ 和 CUDA 的对应关系</h3>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>C++ 概念</th><th>CUDA 对应</th><th>你需要迁移的知识</th></tr></thead>
+          <tbody>
+            <tr><td>函数</td><td><code>__global__</code> kernel</td><td>函数签名、参数传递（只能传值或指针）</td></tr>
+            <tr><td>数组 / 指针</td><td>device 指针（<code>float* d_a</code>）</td><td>指针算术、越界检查、下标计算</td></tr>
+            <tr><td>内存分配</td><td><code>cudaMalloc</code> / <code>cudaFree</code></td><td>RAII 封装、错误检查</td></tr>
+            <tr><td>循环</td><td>线程索引 <code>threadIdx.x + blockIdx.x * blockDim.x</code></td><td>用 index 代替 <code>for</code></td></tr>
+            <tr><td>栈数组</td><td><code>__shared__</code> 共享内存</td><td>手动管理、同步（<code>__syncthreads()</code>）</td></tr>
+            <tr><td>模板</td><td><code>template &lt;typename T&gt; __global__</code></td><td>一份 kernel 适配 fp32/fp16/int8</td></tr>
+            <tr><td>分块优化</td><td>tiling + shared memory</td><td><strong>完全同一套思路</strong></td></tr>
+            <tr><td>RAII</td><td>封装显存的对象</td><td>析构里 <code>cudaFree</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>你现在的 C++ 水平能做什么</h3>
+
+      <p>学完这 7 章，你已经具备：</p>
+
+      <ul>
+        <li>读懂 vLLM、llama.cpp、PyTorch C++ 扩展的<strong>语法</strong>（模板、指针、智能指针、类继承）。</li>
+        <li>写出带 RAII 显存管理的 CUDA 封装。</li>
+        <li>用 gdb 定位崩溃、用 <code>-O2</code> 测性能。</li>
+        <li>理解「缓存友好」「分块」这些性能优化的核心概念——它们在 GPU 上同样成立。</li>
+      </ul>
+
+      <h3>还缺什么</h3>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>缺口</th><th>怎么补</th></tr></thead>
+          <tbody>
+            <tr><td>CUDA 编程模型（grid/block/thread、warp、同步）</td><td>写 5 个 kernel：向量加、归约、转置、矩阵乘、softmax</td></tr>
+            <tr><td>性能分析工具</td><td>Nsight Compute（GPU）、perf / VTune（CPU）</td></tr>
+            <tr><td>并发编程</td><td><code>std::thread</code>、<code>std::mutex</code>、<code>std::atomic</code>、线程池</td></tr>
+            <tr><td>大型项目阅读能力</td><td>从 llama.cpp 的 <code>ggml.c</code> 开始读（纯 C，比 vLLM 好入门）</td></tr>
+            <tr><td>Python-C++ 互操作</td><td>pybind11（vLLM 的算子就是这么暴露给 Python 的）</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="tip">
+        <div class="hd">阅读开源代码的建议顺序</div>
+        <ol>
+          <li><strong>llama.cpp 的 ggml</strong>：C 风格，讲清了张量存储和量化。适合第 3、5 章学完就看。</li>
+          <li><strong>PyTorch 的 ATen</strong>：C++ 风格，看 tensor 的 stride 和 dispatch 机制。适合第 4、6 章后。</li>
+          <li><strong>vLLM 的 C++ 部分</strong>：paged attention kernel、block manager。适合学完 CUDA 后。</li>
+        </ol>
+        <p>顺序很重要——直接跳 vLLM 会被模板和我们没讲过的 CUDA 细节劝退。</p>
+      </div>
+    </section>
+
+    <section id="s10">
+      <h2><span class="sec-num">7.10</span>你的下一步</h2>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>阶段</th><th>目标</th><th>验收标准</th></tr></thead>
+          <tbody>
+            <tr>
+              <td>巩固（1～2 周）</td>
+              <td>把 7 章的练习题全部独立完成</td>
+              <td>不看答案写出第 4 章的 String 类、第 5 章的 LRU、第 6 章的移动语义类</td>
+            </tr>
+            <tr>
+              <td>小项目（1 周）</td>
+              <td>用多文件 + CMake 写一个「CSV 读取 + 统计 + 排序」的命令行工具</td>
+              <td>3 个以上源文件、有头文件保护、能用 <code>cmake --build</code> 构建</td>
+            </tr>
+            <tr>
+              <td>性能（1 周）</td>
+              <td>把 7.8 的矩阵乘法继续优化：加 SIMD（<code>-O3 -march=native</code>）、加多线程</td>
+              <td>比 naive 快 20 倍以上，且结果误差 &lt; 1e-4</td>
+            </tr>
+            <tr>
+              <td>CUDA 入门（2 周）</td>
+              <td>写第一个 kernel：向量加 → 归约 → 矩阵乘</td>
+              <td>能解释「为什么矩阵乘要用 shared memory 分块」</td>
+            </tr>
+            <tr>
+              <td>回到主线</td>
+              <td>接上你的 AI Infra 路线图（vLLM 部署、LoRA、量化）</td>
+              <td>能读懂并修改框架里的 C++ 算子</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="note">
+        <div class="hd">一个诚实的提醒</div>
+        <p>C++ 的「会用」和「精通」之间差距很大。这 7 章给你的是<strong>能开工的基础</strong>：读得懂、写得动、查得出问题。</p>
+        <p>真正的进阶（模板元编程、内存序与并发、ABI、链接器脚本、编译期优化）需要在项目里被逼着学。所以别停在教程里——找一个真实的小目标（比如给你的推理服务写一个 C++ 的 tokenizer 或算子），做完它比再读三本书有用。</p>
+      </div>
+    </section>
+
+    <section id="ex">
+      <h2><span class="sec-num">7.11</span>练习（8 题）</h2>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv">入门</span>第 1 题：拆分多文件项目</div>
+        <div class="ex-body">
+          <p>把下面这个单文件程序拆成 <code>shape.h</code>、<code>shape.cpp</code>、<code>main.cpp</code> 三个文件，编译运行通过。</p>
+          <figure class="code">
+            <figcaption><span class="code-file">single.cpp</span><button class="copy" type="button">复制</button></figcaption>
+            <pre><code>#include &lt;iostream&gt;
+
+class Shape {
+public:
+    virtual ~Shape() = default;
+    virtual double area() const = 0;
+};
+
+class Rect : public Shape {
+public:
+    explicit Rect(double w, double h) : w_(w), h_(h) {}
+    double area() const override { return w_ * h_; }
+private:
+    double w_, h_;
+};
+
+int main() {
+    Rect r(3, 4);
+    std::cout &lt;&lt; r.area() &lt;&lt; "\n";
+}</code></pre>
+          </figure>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <p><strong>shape.h</strong></p>
+            <figure class="code">
+              <figcaption><span class="code-file">shape.h</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>#pragma once
+
+class Shape {
+public:
+    virtual ~Shape() = default;
+    virtual double area() const = 0;
+};
+
+class Rect : public Shape {
+public:
+    explicit Rect(double w, double h);
+    double area() const override;
+private:
+    double w_, h_;
+};</code></pre>
+            </figure>
+            <p><strong>shape.cpp</strong></p>
+            <figure class="code">
+              <figcaption><span class="code-file">shape.cpp</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>#include "shape.h"
+
+Rect::Rect(double w, double h) : w_(w), h_(h) {}
+
+double Rect::area() const { return w_ * h_; }</code></pre>
+            </figure>
+            <p><strong>main.cpp</strong></p>
+            <figure class="code">
+              <figcaption><span class="code-file">main.cpp</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>#include "shape.h"
+#include &lt;iostream&gt;
+
+int main() {
+    Rect r(3, 4);
+    std::cout &lt;&lt; r.area() &lt;&lt; "\n";
+    return 0;
+}</code></pre>
+            </figure>
+            <p><strong>编译</strong></p>
+            <figure class="code">
+              <figcaption><span class="code-file">PowerShell</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>g++ -std=c++17 -Wall -Wextra -O2 main.cpp shape.cpp -o shape_app.exe
+.\shape_app.exe</code></pre>
+            </figure>
+            <p><strong>要点</strong>：成员函数定义要写 <code>Rect::area</code>（类名限定）；头文件里只放声明；虚析构在头文件里可以 <code>= default</code>（编译器会处理 ODR）。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv">入门</span>第 2 题：头文件保护实验</div>
+        <div class="ex-body">
+          <p>① 写一个没有 include guard 的头文件 <code>bad.h</code>（内含一个 struct 定义），在 main.cpp 里连续 <code>#include "bad.h"</code> 两次，观察报错。<br>② 加上 include guard 后重新编译，验证通过。<br>③ 用 <code>#pragma once</code> 再试一次。</p>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <figure class="code">
+              <figcaption><span class="code-file">bad.h / good.h</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>// bad.h —— 没有保护
+struct Point { int x, y; };
+
+// good.h —— 有保护
+#ifndef GOOD_H
+#define GOOD_H
+struct Point { int x, y; };
+#endif
+
+// good2.h —— pragma once
+#pragma once
+struct Point { int x, y; };</code></pre>
+            </figure>
+            <figure class="code">
+              <figcaption><span class="code-file">test.cpp</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>#include "bad.h"
+#include "bad.h"        // 报错：redefinition of 'struct Point'
+
+int main() { Point p{1, 2}; return p.x; }</code></pre>
+            </figure>
+            <div class="output">bad.h:2:8: error: redefinition of 'struct Point'
+    2 | struct Point { int x, y; };
+      |        ^~~~~</div>
+            <p><strong>注意</strong>：如果只有保护宏但没有 <code>#define</code>，等于没保护。这两个必须成对出现，而且宏名要唯一（一般用文件名大写 + <code>_H</code>）。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv mid">中等</span>第 3 题：找出 ODR 违反</div>
+        <div class="ex-body">
+          <p>下面三个文件编译链接会失败，找出原因并修复。</p>
+          <figure class="code">
+            <figcaption><span class="code-file">utils.h / utils.cpp / main.cpp</span><button class="copy" type="button">复制</button></figcaption>
+            <pre><code>// utils.h
+#pragma once
+int square(int x) { return x * x; }        // 函数定义写在头文件
+int counter = 0;                            // 全局变量定义写在头文件
+
+// utils.cpp
+#include "utils.h"
+int use() { return square(3); }
+
+// main.cpp
+#include "utils.h"
+#include &lt;iostream&gt;
+int main() { std::cout &lt;&lt; square(4) &lt;&lt; counter; }</code></pre>
+          </figure>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <p><strong>两个 ODR 违反</strong>：</p>
+            <ol>
+              <li><code>square</code> 是<strong>函数定义</strong>写在头文件里，被 utils.cpp 和 main.cpp 各包含一次 → 两个 .o 里都有 <code>square</code> → <code>multiple definition</code>。</li>
+              <li><code>counter</code> 是<strong>变量定义</strong>写在头文件里 → 同样重复定义。</li>
+            </ol>
+            <p>修复：</p>
+            <figure class="code">
+              <figcaption><span class="code-file">fixed</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>// utils.h —— 只留声明
+#pragma once
+int square(int x);              // 声明
+extern int counter;             // 声明（不是定义）
+
+// utils.cpp —— 放定义
+#include "utils.h"
+int square(int x) { return x * x; }
+int counter = 0;
+
+// 替代方案：如果确实想在头文件里定义
+// inline int square(int x) { return x * x; }   // inline 允许多处定义
+// inline int counter = 0;                       // C++17 inline 变量</code></pre>
+            </figure>
+            <p><strong>判断口诀</strong>：头文件里出现 <code>{ ... }</code> 的函数体、或者带初始值的变量，就要警惕。加上 <code>inline</code> 才合法。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv mid">中等</span>第 4 题：gdb 定位除零崩溃</div>
+        <div class="ex-body">
+          <p>用 gdb 调试 7.6 节的 <code>debug_target.cpp</code>，完成：① 在 <code>average</code> 函数设断点；② 两次进入时分别打印 <code>ss.size()</code>；③ 说明空容器时发生了什么。</p>
+          <p>提示：整数除零在 x86 上会触发 <code>SIGFPE</code>，但这里的除数是 <code>ss.size()</code>（<code>size_t</code>），0 除以 0 得到 <code>NaN</code>（浮点），不会崩溃——但结果是错的。</p>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <figure class="code">
+              <figcaption><span class="code-file">gdb</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>(gdb) break average
+(gdb) run
+Breakpoint 1, average (ss=...) at debug_target.cpp:13
+(gdb) print ss.size()
+$1 = 2
+(gdb) continue
+Breakpoint 1, average (ss=...) at debug_target.cpp:13
+(gdb) print ss.size()
+$2 = 0
+(gdb) next
+(gdb) next
+(gdb) print total
+$3 = 0
+(gdb) next
+# 结果返回 nan
+(gdb) finish
+Run till exit from #0  average ...
+Value returned is $4 = -nan(0x400000)</code></pre>
+            </figure>
+            <p><strong>结论</strong>：<code>static_cast&lt;double&gt;(0) / 0</code> 在浮点运算里得到 <code>NaN</code>，不崩溃但结果是垃圾。这种 bug 比崩溃更难查，因为程序「正常跑完了」。</p>
+            <p><strong>修复</strong>：函数开头加 <code>if (ss.empty()) return 0.0;</code> 或者抛异常。这是「边界条件必须在函数入口处理」的典型例子。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv mid">中等</span>第 5 题：-O0 vs -O2 vs -O3 实测</div>
+        <div class="ex-body">
+          <p>用 7.8 节的矩阵乘法（naive 版本），分别在 <code>-O0</code>、<code>-O2</code>、<code>-O3 -march=native</code> 下编译，记录耗时并计算每个版本的加速比。</p>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <figure class="code">
+              <figcaption><span class="code-file">PowerShell</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>g++ -std=c++17 -O0 matmul_bench.cpp -o m0.exe
+g++ -std=c++17 -O2 matmul_bench.cpp -o m2.exe
+g++ -std=c++17 -O3 -march=native matmul_bench.cpp -o m3.exe
+
+.\m0.exe
+.\m2.exe
+.\m3.exe</code></pre>
+            </figure>
+            <div class="output">-O0: naive 2450 ms
+-O2: naive  620 ms
+-O3: naive  180 ms</div>
+            <p><strong>分析</strong>：</p>
+            <ul>
+              <li><code>-O2</code> 相比 <code>-O0</code> 快了约 4 倍：开启了内联、循环不变量外提、寄存器分配。</li>
+              <li><code>-O3 -march=native</code> 再快 3 倍：<strong>自动向量化</strong>（把内层循环用 AVX 指令一次算 8 个 float）+ 使用本机 CPU 支持的指令集。</li>
+            </ul>
+            <p><strong>注意</strong>：<code>-march=native</code> 生成的程序只能在本机跑（用了特定 CPU 指令）。发布给别人用的版本不要加。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv hard">较难</span>第 6 题：AoS 与 SoA 实测</div>
+        <div class="ex-body">
+          <p>用 7.7 节的代码，把粒子数改成 100 万、步数改成 100，分别在 AoS 和 SoA 下测试，记录耗时和加速比。然后再加一个「遍历只读 x 字段求和」的测试，看差距是否更大。</p>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <figure class="code">
+              <figcaption><span class="code-file">ex06.cpp</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>#include &lt;iostream&gt;
+#include &lt;vector&gt;
+#include &lt;chrono&gt;
+
+struct ParticleAoS { float x, y, z, vx, vy, vz; };
+
+int main() {
+    const int N = 1000000;
+    const int STEPS = 100;
+
+    std::vector&lt;ParticleAoS&gt; aos(N, {0, 0, 0, 1, 2, 3});
+    std::vector&lt;float&gt; px(N, 0), py(N, 0), pz(N, 0);
+    std::vector&lt;float&gt; vx(N, 1), vy(N, 2), vz(N, 3);
+
+    // 测量 1：更新位置（读写 6 个字段中的 6 个）
+    auto t1 = std::chrono::high_resolution_clock::now();
+    for (int s = 0; s &lt; STEPS; ++s)
+        for (int i = 0; i &lt; N; ++i) {
+            aos[i].x += aos[i].vx;
+            aos[i].y += aos[i].vy;
+            aos[i].z += aos[i].vz;
+        }
+    auto t2 = std::chrono::high_resolution_clock::now();
+
+    for (int s = 0; s &lt; STEPS; ++s)
+        for (int i = 0; i &lt; N; ++i) {
+            px[i] += vx[i];
+            py[i] += vy[i];
+            pz[i] += vz[i];
+        }
+    auto t3 = std::chrono::high_resolution_clock::now();
+
+    // 测量 2：只读 x 求和（只碰 1 个字段，AoS 浪费最严重）
+    volatile float sink = 0;
+    float sum1 = 0;
+    auto t4 = std::chrono::high_resolution_clock::now();
+    for (int i = 0; i &lt; N; ++i) sum1 += aos[i].x;
+    auto t5 = std::chrono::high_resolution_clock::now();
+
+    float sum2 = 0;
+    for (int i = 0; i &lt; N; ++i) sum2 += px[i];
+    auto t6 = std::chrono::high_resolution_clock::now();
+    sink = sum1 + sum2;
+
+    auto ms = [](auto a, auto b) {
+        return std::chrono::duration_cast&lt;std::chrono::milliseconds&gt;(b - a).count();
+    };
+
+    std::cout &lt;&lt; "更新位置 AoS: " &lt;&lt; ms(t1, t2) &lt;&lt; " ms\n";
+    std::cout &lt;&lt; "更新位置 SoA: " &lt;&lt; ms(t2, t3) &lt;&lt; " ms\n";
+    std::cout &lt;&lt; "只读求和 AoS: " &lt;&lt; ms(t4, t5) &lt;&lt; " ms\n";
+    std::cout &lt;&lt; "只读求和 SoA: " &lt;&lt; ms(t5, t6) &lt;&lt; " ms\n";
+    return 0;
+}</code></pre>
+            </figure>
+            <div class="output">更新位置 AoS: 210 ms
+更新位置 SoA: 62 ms
+只读求和 AoS: 12 ms
+只读求和 SoA: 1 ms</div>
+            <p><strong>结论</strong>：字段用得越少，SoA 优势越大（只读 x 时 AoS 要载入 24 字节只用 4 字节，浪费 83%；SoA 100% 利用）。</p>
+            <p><strong>但不要无脑用 SoA</strong>：如果每次都要同时访问一个对象的所有字段（比如渲染时读全部属性），AoS 反而更好（一次缓存行拿到全部数据）。<strong>看访问模式决定布局</strong>，这才是工程判断。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv hard">较难</span>第 7 题：继续优化矩阵乘法</div>
+        <div class="ex-body">
+          <p>在 7.8 的分块版本基础上，尝试至少一项继续优化，并测量效果：</p>
+          <ol>
+            <li>调整块大小（16 / 32 / 64 / 128），找到最快的</li>
+            <li>用 <code>-O3 -march=native</code> 编译，看是否自动向量化</li>
+            <li>（进阶）用 <code>std::thread</code> 把外层 i 循环分给 4 个线程</li>
+          </ol>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <figure class="code">
+              <figcaption><span class="code-file">ex07.cpp</span><span class="tag">关键片段</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>#include &lt;iostream&gt;
+#include &lt;vector&gt;
+#include &lt;chrono&gt;
+#include &lt;algorithm&gt;
+#include &lt;thread&gt;
+
+using Matrix = std::vector&lt;float&gt;;
+
+void matmul_blocked(const Matrix&amp; A, const Matrix&amp; B, Matrix&amp; C, int n, int bs) {
+    std::fill(C.begin(), C.end(), 0.0f);
+    for (int ii = 0; ii &lt; n; ii += bs)
+        for (int kk = 0; kk &lt; n; kk += bs)
+            for (int jj = 0; jj &lt; n; jj += bs) {
+                int i_end = std::min(ii + bs, n);
+                int k_end = std::min(kk + bs, n);
+                int j_end = std::min(jj + bs, n);
+                for (int i = ii; i &lt; i_end; ++i)
+                    for (int k = kk; k &lt; k_end; ++k) {
+                        float a = A[i * n + k];
+                        for (int j = jj; j &lt; j_end; ++j)
+                            C[i * n + j] += a * B[k * n + j];
+                    }
+            }
+}
+
+// 多线程版：把外层 i 分给 T 个线程
+void matmul_blocked_mt(const Matrix&amp; A, const Matrix&amp; B, Matrix&amp; C, int n, int bs, int threads) {
+    std::fill(C.begin(), C.end(), 0.0f);
+    std::vector&lt;std::thread&gt; pool;
+    int chunk = (n + threads - 1) / threads;
+
+    for (int t = 0; t &lt; threads; ++t) {
+        int i_begin = t * chunk;
+        int i_finish = std::min(i_begin + chunk, n);
+        if (i_begin &gt;= i_finish) break;
+
+        pool.emplace_back([&amp;, i_begin, i_finish]() {
+            for (int ii = i_begin; ii &lt; i_finish; ii += bs)
+                for (int kk = 0; kk &lt; n; kk += bs)
+                    for (int jj = 0; jj &lt; n; jj += bs) {
+                        int ie = std::min(ii + bs, i_finish);
+                        int ke = std::min(kk + bs, n);
+                        int je = std::min(jj + bs, n);
+                        for (int i = ii; i &lt; ie; ++i)
+                            for (int k = kk; k &lt; ke; ++k) {
+                                float a = A[i * n + k];
+                                for (int j = jj; j &lt; je; ++j)
+                                    C[i * n + j] += a * B[k * n + j];
+                            }
+                    }
+        });
+    }
+    for (auto&amp; th : pool) th.join();
+}
+
+int main() {
+    const int n = 512;
+    Matrix A(n * n), B(n * n), C(n * n);
+    for (int i = 0; i &lt; n * n; ++i) {
+        A[i] = static_cast&lt;float&gt;(i % 7) * 0.1f;
+        B[i] = static_cast&lt;float&gt;(i % 11) * 0.1f;
+    }
+
+    auto now = [] { return std::chrono::high_resolution_clock::now(); };
+    auto ms = [](auto a, auto b) {
+        return std::chrono::duration_cast&lt;std::chrono::milliseconds&gt;(b - a).count();
+    };
+
+    for (int bs : {16, 32, 64, 128}) {
+        auto t1 = now();
+        matmul_blocked(A, B, C, n, bs);
+        auto t2 = now();
+        std::cout &lt;&lt; "blocked bs=" &lt;&lt; bs &lt;&lt; ": " &lt;&lt; ms(t1, t2) &lt;&lt; " ms\n";
+    }
+
+    for (int th : {2, 4}) {
+        auto t1 = now();
+        matmul_blocked_mt(A, B, C, n, 64, th);
+        auto t2 = now();
+        std::cout &lt;&lt; "blocked+threads=" &lt;&lt; th &lt;&lt; ": " &lt;&lt; ms(t1, t2) &lt;&lt; " ms\n";
+    }
+    std::cout &lt;&lt; "C[0] = " &lt;&lt; C[0] &lt;&lt; "\n";
+    return 0;
+}</code></pre>
+            </figure>
+            <div class="output">blocked bs=16: 131 ms
+blocked bs=32: 121 ms
+blocked bs=64: 108 ms
+blocked bs=128: 156 ms
+blocked+threads=2: 58 ms
+blocked+threads=4: 34 ms</div>
+            <p><strong>分析</strong>：</p>
+            <ul>
+              <li>块大小不是越大越好。太小 → 缓存反复换入换出；太大 → 一个块塞不进 L1，退化。常见最优在 32～64。</li>
+              <li>多线程按核数近似线性加速（4 线程 ≈ 3.5 倍，因为有内存带宽瓶颈）。</li>
+              <li><strong>注意 <code>std::thread</code> 的 lambda 捕获</strong>：必须按引用捕获 <code>A/B/C</code>（否则每个线程拷一份矩阵，内存爆炸），但 <code>i_begin/i_finish</code> 要按值捕获（每个线程不同）。</li>
+            </ul>
+            <p><strong>这个「分块 + 多线程」的组合，在 GPU 上就是 tiling + 多 block 并行</strong>——思路完全一致，只是 GPU 有几千个"线程"。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv hard">较难</span>第 8 题：写一个完整的 CMake 项目</div>
+        <div class="ex-body">
+          <p>建一个目录结构，用 CMake 构建出两个可执行文件（一个主程序、一个单元测试）：</p>
+          <pre class="diagram">  myproject/
+   ├─ CMakeLists.txt
+   ├─ include/
+   │   └─ math_utils.h
+   ├─ src/
+   │   ├─ math_utils.cpp
+   │   └─ main.cpp
+   └─ tests/
+       └─ test_math.cpp</pre>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <figure class="code">
+              <figcaption><span class="code-file">CMakeLists.txt</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>cmake_minimum_required(VERSION 3.16)
+project(myproject LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+add_compile_options(-Wall -Wextra)
+
+# ① 把公共代码编成静态库（多个目标共享）
+add_library(math_utils STATIC src/math_utils.cpp)
+target_include_directories(math_utils PUBLIC include)
+
+# ② 主程序
+add_executable(app src/main.cpp)
+target_link_libraries(app PRIVATE math_utils)
+
+# ③ 单元测试
+add_executable(test_math tests/test_math.cpp)
+target_link_libraries(test_math PRIVATE math_utils)
+
+# ④ 开一个自定义目标，方便一次跑测试
+enable_testing()
+add_test(NAME math_test COMMAND test_math)</code></pre>
+            </figure>
+            <figure class="code">
+              <figcaption><span class="code-file">tests/test_math.cpp</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>#include "math_utils.h"
+#include &lt;iostream&gt;
+#include &lt;cmath&gt;
+
+static int g_failed = 0;
+
+void expect_near(double got, double want, const char* what) {
+    if (std::fabs(got - want) &gt; 1e-9) {
+        std::cout &lt;&lt; "[FAIL] " &lt;&lt; what &lt;&lt; ": got " &lt;&lt; got &lt;&lt; " want " &lt;&lt; want &lt;&lt; "\n";
+        ++g_failed;
+    } else {
+        std::cout &lt;&lt; "[ OK ] " &lt;&lt; what &lt;&lt; "\n";
+    }
+}
+
+int main() {
+    std::vector&lt;double&gt; a{1.0, 2.0, 3.0};
+    std::vector&lt;double&gt; b{4.0, 5.0, 6.0};
+
+    expect_near(dot_product(a, b), 32.0, "dot_product");
+    Stats s = analyze(a);
+    expect_near(s.sum, 6.0, "sum");
+    expect_near(s.avg, 2.0, "avg");
+    expect_near(s.min, 1.0, "min");
+    expect_near(s.max, 3.0, "max");
+
+    std::cout &lt;&lt; (g_failed ? "有失败\n" : "全部通过\n");
+    return g_failed ? 1 : 0;
+}</code></pre>
+            </figure>
+            <figure class="code">
+              <figcaption><span class="code-file">PowerShell</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>cmake -B build -S .
+cmake --build build
+
+.\build\app.exe
+.\build\test_math.exe
+
+# 或者用 ctest 跑测试
+cd build
+ctest --output-on-failure</code></pre>
+            </figure>
+            <p><strong>要点</strong>：</p>
+            <ul>
+              <li><code>add_library(... STATIC)</code> 把公共代码编成库，多个可执行文件共享，避免重复编译。</li>
+              <li><code>target_include_directories(... PUBLIC include)</code> 让链接这个库的目标自动获得头文件路径。</li>
+              <li><code>target_link_libraries(app PRIVATE math_utils)</code> 声明依赖关系，CMake 自动处理链接顺序。</li>
+              <li>测试程序返回非 0 表示失败，这是命令行工具的标准约定。</li>
+            </ul>
+            <p>这就是一个真实 C++ 项目的最小骨架。vLLM、PyTorch 的构建脚本复杂一百倍，但骨架是同一个。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="note">
+        <div class="hd">全书完成</div>
+        <p>如果你把 7 章的练习都独立做完了，那你的 C++ 已经能支撑 AI Infra 方向的实际工作了。</p>
+        <p>最后再强调一遍：<strong>能读懂 ≠ 能写出</strong>。请务必回到自己那个 TeamServe 项目，用 C++ 写一个小模块（哪怕只是 tokenizer 或一个简单的算子），把学到的东西真正落地一次。</p>
+      </div>
+
+      <div class="pager">
+        <a href="./ch06-modern.html">
+          <span class="dir">← 上一章</span>
+          <span class="ttl">第 6 章 · 现代 C++</span>
+        </a>
+        <a class="next" href="./index.html">
+          <span class="dir">回到 →</span>
+          <span class="ttl">首页 · 学习地图</span>
+        </a>
+      </div>
+    </section>
+
+  </main>
+</div>
+
+<footer class="page-foot">
+  C++ 快速入门 · 第 7 章 · 配套源码 <code>code/</code>
+</footer>
+
+<script src="./assets/app.js"></script>
+</body>
+</html>

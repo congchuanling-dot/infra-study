@@ -1,0 +1,1904 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>第 4 章 · 类与对象</title>
+<link rel="stylesheet" href="./assets/style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="brand" href="./index.html"><span class="dot"></span>C++ 快速入门</a>
+    <nav class="topnav">
+      <a href="./index.html">首页</a>
+      <a href="./ch01-basics.html">1 基础</a>
+      <a href="./ch02-functions.html">2 函数</a>
+      <a href="./ch03-memory.html">3 内存</a>
+      <a href="./ch04-oop.html" class="on">4 对象</a>
+      <a href="./ch05-stl.html">5 STL</a>
+      <a href="./ch06-modern.html">6 现代</a>
+      <a href="./ch07-engineering.html">7 工程</a>
+    </nav>
+  </div>
+</header>
+
+<div class="hero">
+  <div class="kicker">Chapter 04</div>
+  <h1>类与对象：<span class="grad">把数据和操作绑在一起</span></h1>
+  <p class="lede">
+    前面三章的所有知识，都是为了让这一章能讲清楚。类不是"语法糖"，它解决的是真实问题：
+    一群数据需要有配套的操作、需要保证不被乱改、需要在创建和销毁时做特定的事。
+    这一章会带你把一个「动态数组」从裸指针版本升级成真正的类，并理解 <code>virtual</code> 背后发生了什么。
+  </p>
+  <div class="meta-line">
+    <span>· 预计用时 5～6 小时</span>
+    <span>· 练习 9 题</span>
+    <span>· 配套源码 code/ch04_oop.cpp</span>
+  </div>
+</div>
+
+<div class="layout">
+
+  <aside class="toc">
+    <div class="toc-title">本章目录</div>
+    <a href="#s1">4.1 为什么需要类</a>
+    <a href="#s2">4.2 成员与访问控制</a>
+    <a href="#s3">4.3 构造函数</a>
+    <a href="#s4">4.4 初始化列表（重要）</a>
+    <a href="#s5">4.5 析构函数与 RAII</a>
+    <a href="#s6">4.6 拷贝构造与深拷贝</a>
+    <a href="#s7">4.7 三法则与五法则</a>
+    <a href="#s8">4.8 this / static / const 成员函数</a>
+    <a href="#s9">4.9 运算符重载</a>
+    <a href="#s10">4.10 继承与虚函数</a>
+    <a href="#s11">4.11 虚析构与抽象类</a>
+    <a href="#s12">4.12 组合优于继承</a>
+    <a href="#ex">4.13 练习（9 题）</a>
+  </aside>
+
+  <main>
+
+    <section id="s1">
+      <h2><span class="sec-num">4.1</span>为什么需要类</h2>
+
+      <p>先看没有类的时候，代码长什么样。假设要处理一个张量：有数据指针、维度、形状。</p>
+
+      <figure class="code">
+        <figcaption><span class="code-file">without_class.cpp</span><span class="tag">可编译，但很脆弱</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;iostream&gt;
+
+int main() {
+    // 一个"张量"被拆成了三个独立变量
+    float* data = new float[6];
+    int rows = 2;
+    int cols = 3;
+
+    // 问题一：任何代码都能乱改，没有保护
+    cols = -1;
+
+    // 问题二：操作和数据分离，调用方式全靠记忆
+    // "求和" 这个操作不知道 cols 可能为负，会越界
+    float s = 0.0f;
+    for (int i = 0; i &lt; rows * cols; ++i) {   // rows*cols = -2，循环不执行
+        s += data[i];
+    }
+    std::cout &lt;&lt; "sum = " &lt;&lt; s &lt;&lt; "\n";
+
+    // 问题三：忘记 delete[]，或者 delete 错，编译器不管
+    delete[] data;
+    return 0;
+}</code></pre>
+      </figure>
+
+      <p>三个问题：<strong>数据没保护、操作和数据散落、生命周期没人负责</strong>。类就是一次性解决这三个问题：</p>
+
+      <figure class="code">
+        <figcaption><span class="code-file">with_class.cpp</span><span class="tag">可编译</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;iostream&gt;
+#include &lt;cassert&gt;
+
+class Tensor {
+public:
+    Tensor(int rows, int cols) : rows_(rows), cols_(cols), data_(new float[rows * cols]()) {
+        assert(rows &gt; 0 &amp;&amp; cols &gt; 0);    // 构造时就校验
+    }
+
+    ~Tensor() { delete[] data_; }        // 生命周期由类负责
+
+    float sum() const {                  // 操作跟着数据走
+        float s = 0.0f;
+        for (int i = 0; i &lt; rows_ * cols_; ++i) s += data_[i];
+        return s;
+    }
+
+    int rows() const { return rows_; }
+    int cols() const { return cols_; }
+
+private:                                 // private 保护，外部无法乱改
+    int rows_;
+    int cols_;
+    float* data_;
+};
+
+int main() {
+    Tensor t(2, 3);
+    // t.cols_ = -1;      // 编译错误：private 成员外部不可访问
+    std::cout &lt;&lt; t.rows() &lt;&lt; "x" &lt;&lt; t.cols() &lt;&lt; " sum=" &lt;&lt; t.sum() &lt;&lt; "\n";
+    return 0;
+}</code></pre>
+      </figure>
+
+      <div class="output">2x3 sum=0</div>
+
+      <p>现在：形状不可能变负数（构造时校验过，外部改不了）、求和操作不需要外部记住维度、析构自动释放。</p>
+
+      <div class="note">
+        <div class="hd">类的本质：不变式（invariant）</div>
+        <p>类最核心的价值是<strong>维护不变式</strong>——「<code>data_</code> 至少有 <code>rows_*cols_</code> 个元素」这条永远成立。只要所有对 <code>data_</code> 的访问都经过成员函数，这条规则就不会被破坏。</p>
+        <p>没有类的时候，你得靠"所有人都记得"来维护规则——这在多人协作里必然失败。</p>
+      </div>
+    </section>
+
+    <section id="s2">
+      <h2><span class="sec-num">4.2</span>成员与访问控制</h2>
+
+      <figure class="code">
+        <figcaption><span class="code-file">access.cpp</span><span class="tag">可编译</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;iostream&gt;
+
+class Account {
+public:                    // 外部可见
+    Account(double balance) : balance_(balance) {}
+
+    void deposit(double amount) {
+        if (amount &gt; 0) balance_ += amount;   // 校验写在成员函数里
+    }
+
+    double balance() const { return balance_; }
+
+private:                   // 只有本类的成员函数能访问
+    double balance_;
+
+protected:                 // 本类和派生类可访问（第 4.10 节讲）
+    int version_ = 1;
+};
+
+int main() {
+    Account a(100.0);
+    a.deposit(50.0);
+    // a.balance_ = 999999;    // 编译错误：private
+    std::cout &lt;&lt; a.balance() &lt;&lt; "\n";   // 150
+    return 0;
+}</code></pre>
+      </figure>
+
+      <div class="output">150</div>
+
+      <h3>struct 和 class 的唯一区别</h3>
+
+      <p><strong><code>struct</code> 默认成员是 <code>public</code>，<code>class</code> 默认是 <code>private</code>。</strong>其它完全一样（都能有构造函数、虚函数、继承）。</p>
+
+      <p>业界惯例：<strong>纯数据聚合用 <code>struct</code></strong>（比如配置项、返回结果），<strong>有行为和不变式的用 <code>class</code></strong>。</p>
+
+      <figure class="code">
+        <figcaption><span class="code-file">struct_vs_class.cpp</span><span class="tag">可编译</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;iostream&gt;
+#include &lt;string&gt;
+
+// 纯数据，没有任何逻辑 —— 用 struct
+struct LaunchConfig {
+    std::string model;
+    int max_len;
+    double gpu_util;
+};
+
+// 有行为、要维护不变式 —— 用 class
+class Counter {
+public:
+    void inc() { ++count_; }
+    int value() const { return count_; }
+private:
+    int count_ = 0;
+};
+
+int main() {
+    LaunchConfig cfg{"qwen2.5-1.5b", 2048, 0.85};   // 聚合初始化，很自然
+    std::cout &lt;&lt; cfg.model &lt;&lt; " " &lt;&lt; cfg.max_len &lt;&lt; "\n";
+
+    Counter c;
+    c.inc();
+    c.inc();
+    std::cout &lt;&lt; c.value() &lt;&lt; "\n";
+    return 0;
+}</code></pre>
+      </figure>
+
+      <div class="output">qwen2.5-1.5b 2048
+2</div>
+
+      <div class="warn">
+        <div class="hd">不要给所有成员都加 getter/setter</div>
+        <p>新手常犯的错误：把所有成员设成 private，然后为每个成员写一对 <code>get_x()</code>/<code>set_x()</code>。这等于<strong>什么都没封装</strong>，只是把 field 改名叫函数。</p>
+        <p>正确做法：<strong>暴露「操作」而不是「数据」</strong>。比如 <code>Account</code> 应该暴露 <code>deposit()</code>/<code>withdraw()</code>，而不是 <code>set_balance()</code>。</p>
+      </div>
+    </section>
+
+    <section id="s3">
+      <h2><span class="sec-num">4.3</span>构造函数</h2>
+
+      <p>构造函数在对象创建时自动调用，职责是<strong>把对象变成一个合法的初始状态</strong>。</p>
+
+      <figure class="code">
+        <figcaption><span class="code-file">ctor.cpp</span><span class="tag">可编译</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;iostream&gt;
+#include &lt;string&gt;
+
+class Buffer {
+public:
+    Buffer() {                                    // ① 默认构造
+        std::cout &lt;&lt; "  默认构造\n";
+    }
+
+    Buffer(int size) : size_(size) {              // ② 带参构造
+        std::cout &lt;&lt; "  带参构造 size=" &lt;&lt; size_ &lt;&lt; "\n";
+    }
+
+    Buffer(int size, const std::string&amp; name)     // ③ 多参数
+        : size_(size), name_(name) {
+        std::cout &lt;&lt; "  多参数构造\n";
+    }
+
+    Buffer(const std::string&amp; name) : Buffer(1024, name) {   // ④ 委托构造
+        std::cout &lt;&lt; "  委托构造\n";
+    }
+
+    int size() const { return size_; }
+    const std::string&amp; name() const { return name_; }
+
+private:
+    int size_ = 0;                 // ⑤ 成员默认值（C++11）
+    std::string name_ = "unnamed";
+};
+
+int main() {
+    Buffer a;                          // 默认
+    Buffer b(256);                     // 带参
+    Buffer c(512, "cache");            // 多参数
+    Buffer d("kv-store");              // 委托
+
+    std::cout &lt;&lt; d.size() &lt;&lt; " " &lt;&lt; d.name() &lt;&lt; "\n";
+    return 0;
+}</code></pre>
+      </figure>
+
+      <div class="output">  默认构造
+  带参构造 size=256
+  多参数构造
+  带参构造 size=1024
+  委托构造
+1024 kv-store</div>
+
+      <h3>explicit：防止意外的隐式转换</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">explicit_demo.cpp</span><span class="tag">可编译</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;iostream&gt;
+
+class Meters {
+public:
+    // 单参数构造函数不加 explicit，会允许 int 隐式转成 Meters
+    Meters(double v) : v_(v) {}
+    double value() const { return v_; }
+private:
+    double v_;
+};
+
+class SafeMeters {
+public:
+    explicit SafeMeters(double v) : v_(v) {}   // 加 explicit，禁止隐式转换
+    double value() const { return v_; }
+private:
+    double v_;
+};
+
+void print(const Meters&amp; m)   { std::cout &lt;&lt; m.value() &lt;&lt; "\n"; }
+void print_safe(const SafeMeters&amp; m) { std::cout &lt;&lt; m.value() &lt;&lt; "\n"; }
+
+int main() {
+    print(5);                  // 合法！5 被隐式转成 Meters(5.0) —— 很危险
+    // print_safe(5);          // 编译错误：必须写 SafeMeters(5.0)
+    print_safe(SafeMeters(5.0));
+    return 0;
+}</code></pre>
+      </figure>
+
+      <div class="tip">
+        <div class="hd">规则：单参构造函数一律加 explicit</div>
+        <p>隐式转换会让代码「看起来能跑」但语义不清。比如 <code>Buffer b = 1024;</code> 到底是「创建一个 1024 大小的 buffer」还是「把 1024 转成 buffer」？加上 <code>explicit</code> 后，必须写 <code>Buffer b(1024);</code>，意图明确。</p>
+        <p>例外：拷贝构造、移动构造不加 <code>explicit</code>（否则 <code>T b = a;</code> 就用不了了）。</p>
+      </div>
+
+      <h3>默认构造：什么情况下编译器不给你生成</h3>
+
+      <p>如果你<strong>一个构造函数都没写</strong>，编译器自动生成一个默认构造。但你一旦写了任何构造函数（哪怕是带参的），编译器就不再生成默认构造了。</p>
+
+      <figure class="code">
+        <figcaption><span class="code-file">no_default.cpp</span><span class="tag">编译错误</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>class A {
+public:
+    A(int x) : x_(x) {}      // 写了带参构造
+private:
+    int x_;
+};
+
+A a;              // 错误：no matching function for call to 'A::A()'
+                  // 因为默认构造不再自动生成
+
+// 解决：显式要求编译器生成
+class B {
+public:
+    B() = default;           // 明确要求生成默认构造
+    B(int x) : x_(x) {}
+private:
+    int x_;
+};
+
+B b;              // OK</code></pre>
+      </figure>
+    </section>
+
+    <section id="s4">
+      <h2><span class="sec-num">4.4</span>初始化列表：为什么必须用</h2>
+
+      <p>这是 C++ 面试高频题，也是实际写代码必须理解的机制。<strong>构造函数体里的赋值 ≠ 初始化</strong>。</p>
+
+      <figure class="code">
+        <figcaption><span class="code-file">init_list.cpp</span><span class="tag">可编译</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;iostream&gt;
+
+class Widget {
+public:
+    // 推荐：初始化列表
+    Widget(int a, int b) : a_(a), b_(b), ref_(a_), arr_{1, 2, 3} {
+        std::cout &lt;&lt; "  初始化列表版本\n";
+    }
+
+    void show() const {
+        std::cout &lt;&lt; "a_=" &lt;&lt; a_ &lt;&lt; " b_=" &lt;&lt; b_ &lt;&lt; " ref_=" &lt;&lt; ref_
+                  &lt;&lt; " arr_[0]=" &lt;&lt; arr_[0] &lt;&lt; "\n";
+    }
+
+private:
+    int a_;
+    int b_;
+    int&amp; ref_;          // 引用成员：必须在初始化列表里绑定
+    int arr_[3];        // 数组成员：也只能在初始化列表里初始化
+};
+
+class BadWidget {
+public:
+    // 不推荐：在函数体里赋值
+    BadWidget(int a, int b) {
+        a_ = a;         // 这不是初始化，是赋值
+        b_ = b;
+        // ref_ = ???    // 引用成员根本无法在这里"赋值"，只能绑定
+    }
+private:
+    int a_;
+    int b_;
+};
+
+int main() {
+    Widget w(10, 20);
+    w.show();
+    return 0;
+}</code></pre>
+      </figure>
+
+      <div class="output">  初始化列表版本
+a_=10 b_=20 ref_=10 arr_[0]=1</div>
+
+      <h3>四个必须用初始化列表的理由</h3>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>成员类型</th><th>能否在函数体里"赋值"</th><th>原因</th></tr></thead>
+          <tbody>
+            <tr><td><code>const</code> 成员</td><td>不能</td><td>const 必须初始化，不能赋值</td></tr>
+            <tr><td>引用成员</td><td>不能</td><td>引用必须绑定，不能改绑</td></tr>
+            <tr><td>数组成员</td><td>不能（C 数组）</td><td>数组不能整体赋值</td></tr>
+            <tr><td>没有默认构造的类成员</td><td>不能</td><td>进函数体时它已经要被构造了</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>还有性能理由：不用初始化列表时，成员会先被<strong>默认构造一次</strong>，然后在函数体里再<strong>赋值一次</strong>——两次操作。用初始化列表只做一次构造。</p>
+
+      <div class="danger">
+        <div class="hd">初始化顺序由声明顺序决定，不是你写的顺序</div>
+        <p>成员初始化的顺序<strong>严格按它们在类里声明的顺序</strong>，与初始化列表的书写顺序无关。所以如果写成：</p>
+        <pre class="diagram">class X {
+    int b_;     <span class="dim">// 先声明</span>
+    int a_;     <span class="dim">// 后声明</span>
+public:
+    X() : a_(1), b_(a_) {}   <span class="dim">// 但实际先初始化 b_，此时 a_ 还没初始化！</span>
+};</pre>
+        <p><code>b_</code> 会被赋成 <code>a_</code> 的未初始化值。<code>-Wreorder</code> 会警告。习惯：<strong>初始化列表顺序与声明顺序保持一致</strong>。</p>
+      </div>
+    </section>
+
+    <section id="s5">
+      <h2><span class="sec-num">4.5</span>析构函数与 RAII</h2>
+
+      <p>析构函数在对象销毁时自动调用，是 C++ 自动资源管理的基石。</p>
+
+      <figure class="code">
+        <figcaption><span class="code-file">dtor.cpp</span><span class="tag">可编译</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;iostream&gt;
+#include &lt;string&gt;
+
+class FileHolder {
+public:
+    explicit FileHolder(const std::string&amp; path) : path_(path) {
+        std::cout &lt;&lt; "打开 " &lt;&lt; path_ &lt;&lt; "\n";
+        // 真实场景：fp_ = fopen(path.c_str(), "r");
+    }
+
+    ~FileHolder() {
+        std::cout &lt;&lt; "关闭 " &lt;&lt; path_ &lt;&lt; "\n";
+        // 真实场景：if (fp_) fclose(fp_);
+    }
+
+    void read() { std::cout &lt;&lt; "读取数据...\n"; }
+
+private:
+    std::string path_;
+};
+
+void process() {
+    FileHolder f("data.bin");
+    f.read();
+    if (true) {
+        return;             // 提前返回：析构仍然会执行
+    }
+    std::cout &lt;&lt; "这行不会执行\n";
+}                           // 无论是正常结束还是提前 return，f 都在这里析构
+
+int main() {
+    std::cout &lt;&lt; "开始\n";
+    process();
+    std::cout &lt;&lt; "结束\n";
+    return 0;
+}</code></pre>
+      </figure>
+
+      <div class="output">开始
+打开 data.bin
+读取数据...
+关闭 data.bin
+结束</div>
+
+      <p>注意「关闭」在 <code>process</code> 返回时打印了，尽管代码里写的是提前 <code>return</code>。这就是「确定性析构」——C++ 保证在离开作用域时析构，<strong>无论是正常退出、提前 return，还是抛异常</strong>。</p>
+
+      <div class="note">
+        <div class="hd">对比 Java / Python 的 GC</div>
+        <p>Java 和 Python 靠垃圾回收器，对象什么时候被销毁<strong>不确定</strong>。所以它们的文件句柄、数据库连接都得用 <code>try-with-resources</code> 或 <code>with</code> 语法手动管。</p>
+        <p>C++ 不需要特殊语法——析构函数就是"with"。这也是为什么 <code>std::vector</code> 用完立刻释放内存，而 Python 的 list 要等 GC。在显存管理这种「必须立刻归还」的场景，这个差别是决定性的。</p>
+      </div>
+
+      <h3>析构函数的三个规则</h3>
+
+      <ul>
+        <li><strong>没有参数、没有返回值</strong>：<code>~ClassName()</code>。</li>
+        <li><strong>不能重载</strong>：一个类只有一个析构函数。</li>
+        <li><strong>不应该抛异常</strong>：析构函数默认是 <code>noexcept</code>，抛异常会导致 <code>std::terminate</code>。</li>
+      </ul>
+    </section>
+
+    <section id="s6">
+      <h2><span class="sec-num">4.6</span>拷贝构造与深拷贝</h2>
+
+      <p>这是本章最重要的部分。搞不清楚它，你写的每个管理资源的类都会崩。</p>
+
+      <h3>默认拷贝是"逐成员复制"</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">shallow.cpp</span><span class="tag">会崩溃！</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;iostream&gt;
+
+class IntArray {
+public:
+    explicit IntArray(int n) : n_(n), data_(new int[n]()) {}
+    ~IntArray() { delete[] data_; }
+    int* data() const { return data_; }
+    int size() const { return n_; }
+private:
+    int n_;
+    int* data_;
+};
+
+int main() {
+    IntArray a(3);
+    a.data()[0] = 100;
+
+    IntArray b = a;              // 拷贝构造：编译器生成的版本是"逐成员复制"
+                                 // b.data_ 和 a.data_ 指向同一块内存！
+
+    std::cout &lt;&lt; "a.data() = " &lt;&lt; (void*)a.data() &lt;&lt; "\n";
+    std::cout &lt;&lt; "b.data() = " &lt;&lt; (void*)b.data() &lt;&lt; "\n";   // 地址完全一样
+
+    // main 结束时：先析构 b（delete[] 一次），再析构 a（delete[] 同一块！）
+    // → double free，程序崩溃
+    return 0;
+}</code></pre>
+      </figure>
+
+      <div class="output">a.data() = 0x14b16b0
+b.data() = 0x14b16b0
+free(): double free detected in tcache 2
+Aborted</div>
+
+      <p><strong>浅拷贝（shallow copy）</strong>：只复制指针的值（地址），两个对象指向同一块内存。后果：① 改一个影响另一个；② 析构两次 → 崩溃。</p>
+
+      <h3>深拷贝：自己实现拷贝构造</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">deep.cpp</span><span class="tag">可编译</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;iostream&gt;
+
+class IntArray {
+public:
+    explicit IntArray(int n) : n_(n), data_(new int[n]()) {}
+
+    // 拷贝构造：为新对象单独申请内存，把内容抄过来
+    IntArray(const IntArray&amp; other) : n_(other.n_), data_(new int[other.n_]) {
+        for (int i = 0; i &lt; n_; ++i) {
+            data_[i] = other.data_[i];
+        }
+        std::cout &lt;&lt; "  [拷贝构造] 深拷贝 " &lt;&lt; n_ &lt;&lt; " 个元素\n";
+    }
+
+    // 拷贝赋值：注意目标对象可能已有内存，要先释放
+    IntArray&amp; operator=(const IntArray&amp; other) {
+        std::cout &lt;&lt; "  [拷贝赋值]\n";
+        if (this == &amp;other) return *this;      // ① 自赋值检查，必须的
+        if (n_ != other.n_) {                  // ② 大小不同就重新分配
+            delete[] data_;
+            n_ = other.n_;
+            data_ = new int[n_];
+        }
+        for (int i = 0; i &lt; n_; ++i) {         // ③ 复制内容
+            data_[i] = other.data_[i];
+        }
+        return *this;                          // ④ 返回自身引用，支持链式
+    }
+
+    ~IntArray() { delete[] data_; }
+
+    int&amp; operator[](int i) { return data_[i]; }
+    const int&amp; operator[](int i) const { return data_[i]; }
+    int size() const { return n_; }
+
+private:
+    int n_;
+    int* data_;
+};
+
+void print(const IntArray&amp; a) {
+    for (int i = 0; i &lt; a.size(); ++i) std::cout &lt;&lt; a[i] &lt;&lt; " ";
+    std::cout &lt;&lt; "\n";
+}
+
+int main() {
+    IntArray a(3);
+    a[0] = 1; a[1] = 2; a[2] = 3;
+
+    IntArray b = a;              // 拷贝构造
+    b[0] = 999;                  // 改 b 不影响 a
+
+    print(a);                    // 1 2 3
+    print(b);                    // 999 2 3
+
+    IntArray c(5);
+    c = a;                       // 拷贝赋值
+    print(c);                    // 1 2 3 0 0
+    return 0;
+}</code></pre>
+      </figure>
+
+      <div class="output">  [拷贝构造] 深拷贝 3 个元素
+1 2 3
+999 2 3
+  [拷贝赋值]
+1 2 3 0 0</div>
+
+      <div class="warn">
+        <div class="hd">拷贝赋值里的四个细节，缺一个都会出 bug</div>
+        <ol>
+          <li><strong>自赋值检查</strong> <code>if (this == &amp;other)</code>：<code>a = a;</code> 时如果不检查，先 <code>delete[] data_</code> 然后就丢了自己的数据。</li>
+          <li><strong>先释放旧内存</strong>：否则旧内存泄漏。</li>
+          <li><strong>返回 <code>*this</code> 的引用</strong>：这样才支持 <code>a = b = c;</code>。</li>
+          <li><strong>按需重新分配</strong>：大小相同可以复用已有内存，避免不必要的分配。</li>
+        </ol>
+      </div>
+
+      <h3>什么时候调用哪个函数</h3>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>代码</th><th>调用</th><th>对象状态</th></tr></thead>
+          <tbody>
+            <tr><td><code>IntArray b = a;</code></td><td>拷贝构造</td><td>b 是<strong>新对象</strong>，还没初始化</td></tr>
+            <tr><td><code>IntArray b(a);</code></td><td>拷贝构造</td><td>同上</td></tr>
+            <tr><td><code>b = a;</code>（b 已存在）</td><td>拷贝赋值 <code>operator=</code></td><td>b 已有资源，<strong>要先清理</strong></td></tr>
+            <tr><td><code>void f(IntArray x)</code> 值传递</td><td>拷贝构造</td><td>形参是新对象</td></tr>
+            <tr><td><code>IntArray f() { return a; }</code></td><td>可能拷贝构造（通常被优化掉）</td><td>返回值优化 RVO</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>判断技巧：<strong>看对象是不是"新来的"</strong>。创建新对象 → 拷贝构造；给已有对象赋值 → 拷贝赋值。</p>
+    </section>
+
+    <section id="s7">
+      <h2><span class="sec-num">4.7</span>三法则与五法则</h2>
+
+      <div class="note">
+        <div class="hd">三法则（Rule of Three）</div>
+        <p>如果你需要自己写<strong>析构函数、拷贝构造、拷贝赋值</strong>中的任何一个，说明这个类管理了资源，那你<strong>三个都需要写</strong>。因为编译器生成的默认版本都是「浅拷贝」，会在某一环出错。</p>
+      </div>
+
+      <div class="note">
+        <div class="hd">五法则（Rule of Five，C++11 起）</div>
+        <p>再加上<strong>移动构造</strong>和<strong>移动赋值</strong>。移动语义能在「从临时对象构造」时避免深拷贝，大幅提升性能。第 6 章会详讲，这里先看一眼形态。</p>
+      </div>
+
+      <h3>更好的选择：不要自己管理资源</h3>
+
+      <p>看完整套流程你会发现：手写五个函数容易出错，而且样板代码很多。<strong>现代 C++ 的答案是：用现成的 RAII 容器，你就不用写这五个函数了。</strong></p>
+
+      <figure class="code">
+        <figcaption><span class="code-file">zero_rule.cpp</span><span class="tag">可编译</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;iostream&gt;
+#include &lt;vector&gt;
+
+// 零法则（Rule of Zero）：完全不写析构、拷贝、移动
+class IntArray {
+public:
+    explicit IntArray(int n) : data_(n, 0) {}      // vector 自己管内存
+
+    int&amp; operator[](int i) { return data_[i]; }
+    const int&amp; operator[](int i) const { return data_[i]; }
+    int size() const { return static_cast&lt;int&gt;(data_.size()); }
+
+private:
+    std::vector&lt;int&gt; data_;      // 成员是一个 RAII 容器，五个函数全省了
+};
+
+int main() {
+    IntArray a(3);
+    a[0] = 1; a[1] = 2; a[2] = 3;
+
+    IntArray b = a;        // 拷贝：vector 深拷贝，正确
+    b[0] = 999;
+
+    std::cout &lt;&lt; a[0] &lt;&lt; " " &lt;&lt; b[0] &lt;&lt; "\n";   // 1 999
+    return 0;
+}</code></pre>
+      </figure>
+
+      <div class="output">1 999</div>
+
+      <p>同样功能，代码少了一半，而且绝对不会有内存 bug。</p>
+
+      <div class="tip">
+        <div class="hd">写类的决策顺序</div>
+        <ol>
+          <li>能只用 <code>struct</code> 聚合数据吗？能就用。</li>
+          <li>成员能用 <code>std::vector</code>/<code>std::string</code>/<code>std::unique_ptr</code> 吗？能就用（零法则）。</li>
+          <li>都不行（比如要包装 C 接口的裸指针）才手写五个函数，并且<strong>写完立刻写测试</strong>。</li>
+        </ol>
+        <p>但你必须<strong>看懂</strong>手写版本——因为 vLLM、PyTorch 底层的 C++ 代码到处是这样的类。</p>
+      </div>
+    </section>
+
+    <section id="s8">
+      <h2><span class="sec-num">4.8</span>this / static 成员 / const 成员函数</h2>
+
+      <h3>this 指针</h3>
+
+      <p>每个非静态成员函数都有一个隐藏参数 <code>this</code>，指向调用它的对象。所以 <code>a.deposit(10)</code> 里，<code>balance_</code> 其实是 <code>this-&gt;balance_</code>。</p>
+
+      <figure class="code">
+        <figcaption><span class="code-file">this_demo.cpp</span><span class="tag">可编译</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;iostream&gt;
+
+class Counter {
+public:
+    Counter&amp; inc() {              // 返回自身引用，支持链式调用
+        ++count_;
+        return *this;             // *this 就是当前对象本身
+    }
+
+    Counter&amp; add(int n) {
+        count_ += n;
+        return *this;
+    }
+
+    int value() const { return count_; }
+
+private:
+    int count_ = 0;
+};
+
+int main() {
+    Counter c;
+    c.inc().inc().add(10).inc();     // 链式调用
+    std::cout &lt;&lt; c.value() &lt;&lt; "\n";   // 13
+    return 0;
+}</code></pre>
+      </figure>
+
+      <div class="output">13</div>
+
+      <h3>static 成员：属于类，不属于对象</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">static_member.cpp</span><span class="tag">可编译</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;iostream&gt;
+
+class Instance {
+public:
+    Instance()  { ++count_; }
+    ~Instance() { --count_; }
+
+    static int alive() { return count_; }     // 静态成员函数：没有 this
+
+private:
+    static int count_;                        // 静态成员变量：全类共享
+};
+
+int Instance::count_ = 0;      // 必须在类外定义一次（C++17 可用 inline static 省掉）
+
+int main() {
+    std::cout &lt;&lt; "初始: " &lt;&lt; Instance::alive() &lt;&lt; "\n";   // 0
+    {
+        Instance a, b, c;
+        std::cout &lt;&lt; "作用域内: " &lt;&lt; Instance::alive() &lt;&lt; "\n";  // 3
+    }
+    std::cout &lt;&lt; "作用域外: " &lt;&lt; Instance::alive() &lt;&lt; "\n";  // 0
+    return 0;
+}</code></pre>
+      </figure>
+
+      <div class="output">初始: 0
+作用域内: 3
+作用域外: 0</div>
+
+      <p>静态成员的关键区别：<strong>不占对象空间、用类名访问、所有对象共享一份</strong>。静态成员函数没有 <code>this</code>，所以不能访问非静态成员。</p>
+
+      <h3>const 成员函数：承诺不修改对象</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">const_method.cpp</span><span class="tag">可编译</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;iostream&gt;
+#include &lt;string&gt;
+
+class User {
+public:
+    explicit User(std::string name) : name_(std::move(name)) {}
+
+    // const 成员函数：承诺不修改任何成员
+    const std::string&amp; name() const { return name_; }
+
+    // 非 const 成员函数：可以修改
+    void rename(const std::string&amp; n) { name_ = n; }
+
+    // mutable 成员即使在 const 函数里也能改（用于缓存等）
+    int expensive_query() const {
+        if (cached_version_ != version_) {
+            cached_result_ = static_cast&lt;int&gt;(name_.size()) * 100;
+            cached_version_ = version_;
+        }
+        return cached_result_;
+    }
+
+    void touch() { ++version_; }      // 让缓存失效
+
+private:
+    std::string name_;
+    mutable int cached_result_ = 0;
+    mutable int cached_version_ = -1;
+    int version_ = 0;
+};
+
+int main() {
+    const User u("alice");                    // const 对象
+    std::cout &lt;&lt; u.name() &lt;&lt; "\n";            // OK：name() 是 const
+    // u.rename("bob");                       // 错误：不能在 const 对象上调非 const 函数
+    std::cout &lt;&lt; u.expensive_query() &lt;&lt; "\n"; // OK
+    return 0;
+}</code></pre>
+      </figure>
+
+      <div class="output">alice
+500</div>
+
+      <div class="tip">
+        <div class="hd">规则：不修改成员的函数一定要加 const</div>
+        <p>不加 <code>const</code> 会导致 <code>const</code> 对象和 <code>const</code> 引用无法调用这个函数。比如 <code>void print(const Tensor&amp; t)</code> 里调用 <code>t.shape()</code>，如果 <code>shape()</code> 没加 const，直接编译失败。</p>
+        <p>这也是很多"为什么我的代码编不过"的问题根源。<strong>养成习惯：getter 全部加 const。</strong></p>
+      </div>
+    </section>
+
+    <section id="s9">
+      <h2><span class="sec-num">4.9</span>运算符重载</h2>
+
+      <p>让自定义类型用起来像内置类型。比如让 <code>Vec2</code> 支持 <code>a + b</code>。</p>
+
+      <figure class="code">
+        <figcaption><span class="code-file">operator_overload.cpp</span><span class="tag">可编译</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;iostream&gt;
+
+class Vec2 {
+public:
+    Vec2(double x = 0, double y = 0) : x_(x), y_(y) {}
+
+    // 成员函数形式：a + b
+    Vec2 operator+(const Vec2&amp; other) const {
+        return Vec2(x_ + other.x_, y_ + other.y_);
+    }
+
+    // 复合赋值：a += b（返回引用，支持链式）
+    Vec2&amp; operator+=(const Vec2&amp; other) {
+        x_ += other.x_;
+        y_ += other.y_;
+        return *this;
+    }
+
+    // 相等比较
+    bool operator==(const Vec2&amp; other) const {
+        return x_ == other.x_ &amp;&amp; y_ == other.y_;
+    }
+
+    // 下标访问（让 Vec2 像个数组）
+    double operator[](int i) const { return i == 0 ? x_ : y_; }
+
+    // 友元函数：让 &lt;&lt; 能访问私有成员（左侧是 ostream，不能是成员函数）
+    friend std::ostream&amp; operator&lt;&lt;(std::ostream&amp; os, const Vec2&amp; v);
+
+    double x() const { return x_; }
+    double y() const { return y_; }
+
+private:
+    double x_, y_;
+};
+
+std::ostream&amp; operator&lt;&lt;(std::ostream&amp; os, const Vec2&amp; v) {
+    os &lt;&lt; "(" &lt;&lt; v.x_ &lt;&lt; ", " &lt;&lt; v.y_ &lt;&lt; ")";
+    return os;
+}
+
+int main() {
+    Vec2 a(1, 2), b(3, 4);
+
+    Vec2 c = a + b;
+    std::cout &lt;&lt; "a + b = " &lt;&lt; c &lt;&lt; "\n";        // (4, 6)
+
+    c += a;
+    std::cout &lt;&lt; "c += a → " &lt;&lt; c &lt;&lt; "\n";      // (5, 8)
+
+    std::cout &lt;&lt; "a == b ? " &lt;&lt; (a == b) &lt;&lt; "\n";  // 0
+    std::cout &lt;&lt; "c[0] = " &lt;&lt; c[0] &lt;&lt; "\n";      // 5
+    return 0;
+}</code></pre>
+      </figure>
+
+      <div class="output">a + b = (4, 6)
+c += a → (5, 8)
+a == b ? 0
+c[0] = 5</div>
+
+      <h3>为什么 <code>&lt;&lt;</code> 必须是友元或自由函数</h3>
+
+      <p>如果写成成员函数，调用形式会是 <code>v.operator&lt;&lt;(std::cout)</code>，也就是 <code>v &lt;&lt; std::cout</code>——顺序反了。运算符重载的左右操作数位置是固定的，所以左侧是 <code>std::ostream</code> 时只能是自由函数（或友元，以便访问私有成员）。</p>
+
+      <h3>常用运算符速查</h3>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>运算符</th><th>写法</th><th>返回类型</th><th>注意</th></tr></thead>
+          <tbody>
+            <tr><td><code>+ - * /</code></td><td>成员或友元</td><td>新对象（值）</td><td>不要返回引用（局部对象会失效）</td></tr>
+            <tr><td><code>+= -=</code></td><td>成员</td><td><code>*this</code> 的引用</td><td>支持链式</td></tr>
+            <tr><td><code>== !=</code></td><td>成员</td><td><code>bool</code></td><td>加 <code>const</code></td></tr>
+            <tr><td><code>[]</code></td><td>成员</td><td>元素引用</td><td>提供 const 和非 const 两个版本</td></tr>
+            <tr><td><code>&lt;&lt;</code> / <code>&gt;&gt;</code></td><td>友元/自由函数</td><td><code>ostream&amp;</code></td><td>必须返回流引用才能链式</td></tr>
+            <tr><td><code>()</code></td><td>成员</td><td>任意</td><td>让对象变成"函数对象"，STL 常用</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="warn">
+        <div class="hd">不要滥用运算符重载</div>
+        <p>只重载<strong>语义自然</strong>的运算符。给矩阵定义 <code>*</code> 表示矩阵乘当然可以，但定义一个 <code>User</code> 类的 <code>+</code> 表示"合并两个用户"就很怪。</p>
+        <p>还有：重载 <code>&amp;&amp;</code>、<code>||</code>、<code>,</code> 会破坏短路求值，别碰。</p>
+      </div>
+    </section>
+
+    <section id="s10">
+      <h2><span class="sec-num">4.10</span>继承与虚函数</h2>
+
+      <h3>为什么需要继承</h3>
+
+      <p>假设要处理多种「层」：线性层、卷积层、激活层。它们都有名字、都有 <code>forward()</code>，但实现不同。如果不用继承，你得写一堆 <code>if (type == LINEAR) ... else if ...</code>，加一种新层就要改所有地方。</p>
+
+      <p>继承 + 虚函数解决的是：<strong>用统一的接口（基类指针）调用不同的实现（派生类）</strong>，这叫<strong>多态</strong>。</p>
+
+      <figure class="code">
+        <figcaption><span class="code-file">inherit.cpp</span><span class="tag">可编译</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;iostream&gt;
+#include &lt;memory&gt;
+#include &lt;vector&gt;
+
+class Layer {
+public:
+    explicit Layer(std::string name) : name_(std::move(name)) {}
+    virtual ~Layer() = default;                 // 虚析构，见 4.11
+
+    // 纯虚函数：没有实现，派生类必须实现 → 抽象类
+    virtual void forward(float* data, int n) = 0;
+
+    // 普通虚函数：有默认实现，派生类可覆盖
+    virtual std::string describe() const {
+        return "Layer(" + name_ + ")";
+    }
+
+    const std::string&amp; name() const { return name_; }
+
+private:
+    std::string name_;
+};
+
+class ScaleLayer : public Layer {
+public:
+    ScaleLayer(float factor) : Layer("scale"), factor_(factor) {}
+
+    void forward(float* data, int n) override {
+        for (int i = 0; i &lt; n; ++i) data[i] *= factor_;
+    }
+
+    std::string describe() const override {
+        return "ScaleLayer(x" + std::to_string(factor_) + ")";
+    }
+
+private:
+    float factor_;
+};
+
+class BiasLayer : public Layer {
+public:
+    BiasLayer(float bias) : Layer("bias"), bias_(bias) {}
+
+    void forward(float* data, int n) override {
+        for (int i = 0; i &lt; n; ++i) data[i] += bias_;
+    }
+
+private:
+    float bias_;
+};
+
+int main() {
+    // 用基类指针存派生类对象（多态的核心用法）
+    std::vector&lt;std::unique_ptr&lt;Layer&gt;&gt; pipeline;
+    pipeline.push_back(std::make_unique&lt;ScaleLayer&gt;(2.0f));
+    pipeline.push_back(std::make_unique&lt;BiasLayer&gt;(1.0f));
+
+    float data[3] = {1.0f, 2.0f, 3.0f};
+
+    // 统一调用，不用关心具体是什么层
+    for (const auto&amp; layer : pipeline) {
+        layer-&gt;forward(data, 3);
+        std::cout &lt;&lt; layer-&gt;describe() &lt;&lt; " → "
+                  &lt;&lt; data[0] &lt;&lt; " " &lt;&lt; data[1] &lt;&lt; " " &lt;&lt; data[2] &lt;&lt; "\n";
+    }
+    return 0;
+}</code></pre>
+      </figure>
+
+      <div class="output">ScaleLayer(x2.000000) → 2 4 6
+Layer(bias) → 3 5 7</div>
+
+      <p>注意最后一行输出的是 <code>Layer(bias)</code> 而不是 <code>BiasLayer</code>——因为 <code>BiasLayer</code> 没覆盖 <code>describe()</code>，用了基类的默认实现。这正好演示了「可选覆盖」。</p>
+
+      <h3>虚函数表：多态是怎么实现的</h3>
+
+      <p>这是理解多态的关键。编译器会给每个有虚函数的类生成一张<strong>虚函数表</strong>（vtable），表里存着各个虚函数的地址。每个对象里藏着一个指针（vptr）指向自己类的表。</p>
+
+      <pre class="diagram">对象内存布局                     虚函数表（每个类一张）
+┌──────────────┐              ┌─────────────────────┐
+│  vptr  ──────┼─────────────▶│ &amp;ScaleLayer::forward│
+├──────────────┤              │ &amp;ScaleLayer::describe│
+│  name_       │              └─────────────────────┘
+├──────────────┤
+│  factor_     │
+└──────────────┘</pre>
+
+      <p>调用 <code>layer-&gt;forward(...)</code> 时，实际执行的是：<strong>通过 vptr 找到表 → 查出函数地址 → 跳过去执行</strong>。所以虽然 <code>layer</code> 的静态类型是 <code>Layer*</code>，实际调用的是 <code>ScaleLayer::forward</code>。</p>
+
+      <div class="note">
+        <div class="hd">代价：一次间接跳转</div>
+        <p>虚函数调用比普通函数调用慢一点点（多了一次内存访问 + 无法内联）。所以在<strong>极致性能的热点循环里</strong>，AI Infra 框架会避免虚函数，改用模板（编译期确定类型）。这就是「静态多态 vs 动态多态」的取舍，第 6 章讲模板时会回来对比。</p>
+      </div>
+
+      <h3>override 关键字：防止"假覆盖"</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">override_demo.cpp</span><span class="tag">编译错误，这是好事</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>class Base {
+public:
+    virtual void run(int x) const {}
+};
+
+class Derived : public Base {
+public:
+    // 忘了写 const，参数签名不同 → 这不是覆盖，是"隐藏"！
+    // void run(int x) {}          // 危险：不报错，但不参与多态
+
+    void run(int x) const override {}   // 加 override，写错立刻报错
+    // void run(double x) override {}   // 错误：没有对应的基类虚函数
+};</code></pre>
+      </figure>
+
+      <p><strong>凡是覆盖虚函数，一律加 <code>override</code>。</strong>它让编译器帮你检查签名是否真的匹配。忘了 const、参数类型写错、名字拼错，都会立刻报错，而不是静默地变成"隐藏"。</p>
+    </section>
+
+    <section id="s11">
+      <h2><span class="sec-num">4.11</span>虚析构与抽象类</h2>
+
+      <h3>为什么析构函数必须是虚的</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">no_virtual_dtor.cpp</span><span class="tag">泄漏但不崩溃，最难查</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;iostream&gt;
+
+class Base {
+public:
+    ~Base() { std::cout &lt;&lt; "~Base\n"; }        // 不是虚函数！
+};
+
+class Derived : public Base {
+public:
+    Derived() : buf_(new int[1000]) {}
+    ~Derived() { delete[] buf_; std::cout &lt;&lt; "~Derived\n"; }
+private:
+    int* buf_;
+};
+
+int main() {
+    Base* p = new Derived();
+    delete p;              // 只调用了 ~Base，~Derived 没被调用 → buf_ 泄漏！
+    return 0;
+}</code></pre>
+      </figure>
+
+      <div class="output">~Base</div>
+
+      <p>只打印了 <code>~Base</code>，<code>~Derived</code> 从未执行，那 1000 个 int 泄漏了。原因：<code>delete p</code> 时 <code>p</code> 的静态类型是 <code>Base*</code>，析构函数不是虚的，编译器直接调用 <code>~Base()</code>，不知道实际是 <code>Derived</code>。</p>
+
+      <figure class="code">
+        <figcaption><span class="code-file">virtual_dtor.cpp</span><span class="tag">可编译</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;iostream&gt;
+
+class Base {
+public:
+    virtual ~Base() { std::cout &lt;&lt; "~Base\n"; }   // 加 virtual
+};
+
+class Derived : public Base {
+public:
+    Derived() : buf_(new int[1000]) {}
+    ~Derived() override { delete[] buf_; std::cout &lt;&lt; "~Derived\n"; }
+private:
+    int* buf_;
+};
+
+int main() {
+    Base* p = new Derived();
+    delete p;              // 先 ~Derived 再 ~Base，正确
+    return 0;
+}</code></pre>
+      </figure>
+
+      <div class="output">~Derived
+~Base</div>
+
+      <div class="danger">
+        <div class="hd">铁律：只要类可能被继承并通过基类指针 delete，析构函数就必须是 virtual</div>
+        <p>最省事的做法：<strong>只要类里有任何虚函数，就把析构函数也写成虚的</strong>（<code>virtual ~Base() = default;</code>）。成本只是多一个 vptr，收益是避免隐蔽的资源泄漏。</p>
+        <p>反过来，如果类<strong>不打算被继承</strong>，可以标 <code>final</code>，编译器就能做更多优化（比如析构不用虚）。</p>
+      </div>
+
+      <h3>抽象类与接口</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">abstract.cpp</span><span class="tag">可编译</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;iostream&gt;
+
+// 纯接口：只有纯虚函数，没有数据成员
+class Scheduler {
+public:
+    virtual ~Scheduler() = default;
+    virtual int schedule(int request) = 0;         // 纯虚
+    virtual const char* name() const = 0;
+};
+
+class RoundRobin : public Scheduler {
+public:
+    int schedule(int request) override { return request % 4; }
+    const char* name() const override { return "round-robin"; }
+};
+
+class FCFS : public Scheduler {
+public:
+    int schedule(int request) override { return 0; }
+    const char* name() const override { return "fcfs"; }
+};
+
+void run(Scheduler&amp; s) {                   // 面向接口编程
+    std::cout &lt;&lt; s.name() &lt;&lt; " → slot " &lt;&lt; s.schedule(7) &lt;&lt; "\n";
+}
+
+int main() {
+    RoundRobin rr;
+    FCFS fcfs;
+    run(rr);
+    run(fcfs);
+
+    // Scheduler s;        // 错误：抽象类不能实例化
+    return 0;
+}</code></pre>
+      </figure>
+
+      <div class="output">round-robin → slot 3
+fcfs → slot 0</div>
+
+      <div class="note">
+        <div class="hd">这就是 vLLM 里 Scheduler 的形态</div>
+        <p>vLLM 的调度器就是一个抽象基类，下面有若干策略实现。上层代码只依赖接口，不依赖具体策略——这样加一种新调度算法不用改任何业务代码。这种设计在你以后写推理服务时一定会用到。</p>
+      </div>
+    </section>
+
+    <section id="s12">
+      <h2><span class="sec-num">4.12</span>组合优于继承</h2>
+
+      <p>继承是强耦合：派生类和基类绑死。很多场景用「组合」（把对象作为成员）更灵活。</p>
+
+      <figure class="code">
+        <figcaption><span class="code-file">composition.cpp</span><span class="tag">可编译</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;iostream&gt;
+#include &lt;string&gt;
+
+// 不好的设计：继承会导致"是一个"的错误语义
+// class Engine : public Car {}   // 引擎"是一个"汽车？荒谬
+
+// 好的设计：组合表达"有一个"
+class Engine {
+public:
+    void start() { std::cout &lt;&lt; "  引擎启动\n"; }
+};
+
+class Wheel {
+public:
+    void roll() { std::cout &lt;&lt; "  轮子转动\n"; }
+};
+
+class Car {
+public:
+    void drive() {
+        engine_.start();       // 委托给成员
+        wheel_.roll();
+        std::cout &lt;&lt; "  汽车行进中\n";
+    }
+private:
+    Engine engine_;            // "有一个"引擎
+    Wheel wheel_;              // "有一个"轮子
+};
+
+int main() {
+    Car c;
+    c.drive();
+    return 0;
+}</code></pre>
+      </figure>
+
+      <div class="output">  引擎启动
+  轮子转动
+  汽车行进中</div>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th></th><th>继承（is-a）</th><th>组合（has-a）</th></tr></thead>
+          <tbody>
+            <tr><td>语义</td><td>是一个</td><td>有一个</td></tr>
+            <tr><td>耦合度</td><td>强（继承基类所有接口和实现）</td><td>弱（只依赖公开接口）</td></tr>
+            <tr><td>灵活性</td><td>编译期确定，难改</td><td>可以运行时替换</td></tr>
+            <tr><td>适用</td><td>真正的 is-a 关系（Cat is Animal）</td><td>绝大部分场景</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>经验法则：<strong>优先考虑组合，只有当「派生类确实是一种基类」且「需要运行时多态」时才用继承。</strong>继承层级不要超过三层——再深就该重构了。</p>
+    </section>
+
+    <section id="ex">
+      <h2><span class="sec-num">4.13</span>练习（9 题）</h2>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv">入门</span>第 1 题：银行账户</div>
+        <div class="ex-body">
+          <p>实现 <code>Account</code> 类：构造时给初始余额（不能为负，否则抛 <code>std::invalid_argument</code>）、<code>deposit</code> 存钱、<code>withdraw</code> 取钱（余额不足返回 false）、<code>balance()</code> 查余额。<code>balance()</code> 必须加 <code>const</code>。</p>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <figure class="code">
+              <figcaption><span class="code-file">ex01.cpp</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>#include &lt;iostream&gt;
+#include &lt;stdexcept&gt;
+
+class Account {
+public:
+    explicit Account(double initial) : balance_(initial) {
+        if (initial &lt; 0.0) {
+            throw std::invalid_argument("initial balance must be >= 0");
+        }
+    }
+
+    void deposit(double amount) {
+        if (amount &lt;= 0.0) return;         // 静默忽略非法金额
+        balance_ += amount;
+    }
+
+    bool withdraw(double amount) {
+        if (amount &lt;= 0.0 || amount &gt; balance_) return false;
+        balance_ -= amount;
+        return true;
+    }
+
+    double balance() const { return balance_; }
+
+private:
+    double balance_;
+};
+
+int main() {
+    Account a(100.0);
+    a.deposit(50.0);
+    std::cout &lt;&lt; "取 30: " &lt;&lt; a.withdraw(30.0) &lt;&lt; " 余额 " &lt;&lt; a.balance() &lt;&lt; "\n";
+    std::cout &lt;&lt; "取 999: " &lt;&lt; a.withdraw(999.0) &lt;&lt; " 余额 " &lt;&lt; a.balance() &lt;&lt; "\n";
+
+    try {
+        Account bad(-1.0);
+    } catch (const std::exception&amp; e) {
+        std::cout &lt;&lt; "构造失败: " &lt;&lt; e.what() &lt;&lt; "\n";
+    }
+    return 0;
+}</code></pre>
+            </figure>
+            <p><strong>考点</strong>：不变式在构造函数里建立（余额非负）；<code>const</code> 成员函数；用异常表达"构造失败"（因为构造函数没有返回值）。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv">入门</span>第 2 题：计数器与对象计数</div>
+        <div class="ex-body">
+          <p>写一个 <code>Tracked</code> 类，用静态成员统计当前存活对象数，要求构造、拷贝构造、析构都能正确更新计数。在 main 里验证：创建 3 个、拷贝 1 个、出作用域后计数归零。</p>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <figure class="code">
+              <figcaption><span class="code-file">ex02.cpp</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>#include &lt;iostream&gt;
+
+class Tracked {
+public:
+    Tracked() { ++alive_; }
+    Tracked(const Tracked&amp;) { ++alive_; }        // 拷贝也是新对象
+    ~Tracked() { --alive_; }
+
+    static int alive() { return alive_; }
+
+private:
+    static int alive_;
+};
+
+int Tracked::alive_ = 0;
+
+int main() {
+    std::cout &lt;&lt; "开始: " &lt;&lt; Tracked::alive() &lt;&lt; "\n";
+    {
+        Tracked a, b, c;
+        std::cout &lt;&lt; "创建3个: " &lt;&lt; Tracked::alive() &lt;&lt; "\n";
+
+        Tracked d = a;
+        std::cout &lt;&lt; "拷贝1个: " &lt;&lt; Tracked::alive() &lt;&lt; "\n";
+    }
+    std::cout &lt;&lt; "作用域结束: " &lt;&lt; Tracked::alive() &lt;&lt; "\n";
+    return 0;
+}</code></pre>
+            </figure>
+            <div class="output">开始: 0
+创建3个: 3
+拷贝1个: 4
+作用域结束: 0</div>
+            <p><strong>考点</strong>：拷贝构造也算"创建对象"。如果漏写拷贝构造，计数会少一个——这类"资源计数"bug 在真实项目里很常见。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv mid">中等</span>第 3 题：手写 String 类</div>
+        <div class="ex-body">
+          <p>实现一个 <code>MyString</code> 类，内部用 <code>char*</code> 管理内存，要求：</p>
+          <ul>
+            <li>构造、析构、拷贝构造、拷贝赋值都正确（深拷贝）</li>
+            <li>支持 <code>size()</code>、<code>c_str()</code>、<code>operator[]</code></li>
+            <li>能通过 <code>&lt;&lt;</code> 输出</li>
+          </ul>
+          <p>写完后测试：两个对象互相赋值、自赋值、空串，观察有没有崩溃或泄漏。</p>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <figure class="code">
+              <figcaption><span class="code-file">ex03.cpp</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>#include &lt;iostream&gt;
+#include &lt;cstring&gt;
+
+class MyString {
+public:
+    MyString() : len_(0), data_(new char[1]{'\0'}) {}
+
+    MyString(const char* s) : len_(std::strlen(s)), data_(new char[len_ + 1]) {
+        std::memcpy(data_, s, len_ + 1);          // 连 '\0' 一起拷
+    }
+
+    MyString(const MyString&amp; other)
+        : len_(other.len_), data_(new char[other.len_ + 1]) {
+        std::memcpy(data_, other.data_, len_ + 1);
+    }
+
+    MyString&amp; operator=(const MyString&amp; other) {
+        if (this == &amp;other) return *this;          // 自赋值保护
+        char* fresh = new char[other.len_ + 1];    // 先申请，成功后再释放旧的
+        std::memcpy(fresh, other.data_, other.len_ + 1);
+        delete[] data_;
+        data_ = fresh;
+        len_ = other.len_;
+        return *this;
+    }
+
+    ~MyString() { delete[] data_; }
+
+    int size() const { return static_cast&lt;int&gt;(len_); }
+    const char* c_str() const { return data_; }
+    char&amp; operator[](int i) { return data_[i]; }
+    const char&amp; operator[](int i) const { return data_[i]; }
+
+    friend std::ostream&amp; operator&lt;&lt;(std::ostream&amp; os, const MyString&amp; s) {
+        return os &lt;&lt; s.data_;
+    }
+
+private:
+    std::size_t len_;
+    char* data_;
+};
+
+int main() {
+    MyString a("hello");
+    MyString b(a);
+    b[0] = 'H';
+    std::cout &lt;&lt; a &lt;&lt; " / " &lt;&lt; b &lt;&lt; "\n";     // hello / Hello
+
+    MyString c;
+    c = a;
+    std::cout &lt;&lt; c &lt;&lt; " size=" &lt;&lt; c.size() &lt;&lt; "\n";
+
+    c = c;                                    // 自赋值，必须不崩
+    std::cout &lt;&lt; c &lt;&lt; "\n";
+
+    MyString empty;
+    std::cout &lt;&lt; "empty size=" &lt;&lt; empty.size() &lt;&lt; "\n";
+    return 0;
+}</code></pre>
+            </figure>
+            <div class="output">hello / Hello
+hello size=5
+hello
+empty size=0</div>
+            <p><strong>考点</strong>：① 拷贝赋值里「<strong>先申请新内存，成功后再释放旧内存</strong>」是比「先 delete 再 new」更强的写法（异常安全）；② 自赋值保护；③ 空串也要分配 1 字节放 <code>'\0'</code>，否则 <code>c_str()</code> 返回的指针不能安全打印。</p>
+            <p>这题写对了，说明你已经掌握了 Rule of Three。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv mid">中等</span>第 4 题：Vec2 运算符重载</div>
+        <div class="ex-body">
+          <p>为 <code>Vec2</code> 实现：<code>+</code>、<code>-</code>、<code>*</code>（数乘）、<code>==</code>、<code>!=</code>、<code>+=</code>、<code>[]</code>、<code>&lt;&lt;</code>，以及成员函数 <code>length()</code>（返回 double）。</p>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <figure class="code">
+              <figcaption><span class="code-file">ex04.cpp</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>#include &lt;iostream&gt;
+#include &lt;cmath&gt;
+
+class Vec2 {
+public:
+    Vec2(double x = 0.0, double y = 0.0) : x_(x), y_(y) {}
+
+    Vec2 operator+(const Vec2&amp; o) const { return Vec2(x_ + o.x_, y_ + o.y_); }
+    Vec2 operator-(const Vec2&amp; o) const { return Vec2(x_ - o.x_, y_ - o.y_); }
+    Vec2 operator*(double k) const       { return Vec2(x_ * k, y_ * k); }
+
+    Vec2&amp; operator+=(const Vec2&amp; o) { x_ += o.x_; y_ += o.y_; return *this; }
+
+    bool operator==(const Vec2&amp; o) const { return x_ == o.x_ &amp;&amp; y_ == o.y_; }
+    bool operator!=(const Vec2&amp; o) const { return !(*this == o); }
+
+    double operator[](int i) const { return i == 0 ? x_ : y_; }
+
+    double length() const { return std::sqrt(x_ * x_ + y_ * y_); }
+
+    friend std::ostream&amp; operator&lt;&lt;(std::ostream&amp; os, const Vec2&amp; v) {
+        return os &lt;&lt; "(" &lt;&lt; v.x_ &lt;&lt; ", " &lt;&lt; v.y_ &lt;&lt; ")";
+    }
+
+private:
+    double x_, y_;
+};
+
+int main() {
+    Vec2 a(3, 4), b(1, 2);
+
+    std::cout &lt;&lt; "a+b   = " &lt;&lt; a + b &lt;&lt; "\n";
+    std::cout &lt;&lt; "a-b   = " &lt;&lt; a - b &lt;&lt; "\n";
+    std::cout &lt;&lt; "a*2   = " &lt;&lt; a * 2.0 &lt;&lt; "\n";
+    std::cout &lt;&lt; "|a|   = " &lt;&lt; a.length() &lt;&lt; "\n";
+    std::cout &lt;&lt; "a==b  = " &lt;&lt; (a == b) &lt;&lt; "\n";
+    std::cout &lt;&lt; "a!=b  = " &lt;&lt; (a != b) &lt;&lt; "\n";
+    std::cout &lt;&lt; "a[0]  = " &lt;&lt; a[0] &lt;&lt; "\n";
+
+    a += b;
+    std::cout &lt;&lt; "a+=b  = " &lt;&lt; a &lt;&lt; "\n";
+    return 0;
+}</code></pre>
+            </figure>
+            <p><strong>考点</strong>：算术运算符返回新对象（值），复合赋值返回引用；<code>!=</code> 用 <code>!(*this == o)</code> 实现，避免重复逻辑。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv mid">中等</span>第 5 题：找出深拷贝的 bug</div>
+        <div class="ex-body">
+          <p>下面这个类想实现深拷贝，但有 3 个 bug，找出来。</p>
+          <figure class="code">
+            <figcaption><span class="code-file">buggy.cpp</span><button class="copy" type="button">复制</button></figcaption>
+            <pre><code>class Buffer {
+public:
+    explicit Buffer(int n) : n_(n), data_(new int[n]) {}
+    ~Buffer() { delete[] data_; }
+
+    Buffer(const Buffer&amp; other) : n_(other.n_), data_(other.data_) {}
+
+    Buffer&amp; operator=(const Buffer&amp; other) {
+        data_ = other.data_;
+        n_ = other.n_;
+        return *this;
+    }
+
+private:
+    int n_;
+    int* data_;
+};</code></pre>
+          </figure>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <p><strong>Bug 清单</strong>：</p>
+            <ol>
+              <li><strong>拷贝构造是浅拷贝</strong>：<code>data_(other.data_)</code> 直接复制指针，两个对象共享同一块内存 → double free。</li>
+              <li><strong>拷贝赋值没有释放旧内存</strong>：<code>data_ = other.data_</code> 直接把旧指针覆盖掉，原内存泄漏。</li>
+              <li><strong>拷贝赋值没有自赋值检查</strong>：<code>a = a</code> 时先覆盖指针，再析构时状态混乱。</li>
+            </ol>
+            <p>正确版本：</p>
+            <figure class="code">
+              <figcaption><span class="code-file">fixed.cpp</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>class Buffer {
+public:
+    explicit Buffer(int n) : n_(n), data_(new int[n]()) {}
+
+    Buffer(const Buffer&amp; other) : n_(other.n_), data_(new int[other.n_]) {
+        for (int i = 0; i &lt; n_; ++i) data_[i] = other.data_[i];
+    }
+
+    Buffer&amp; operator=(const Buffer&amp; other) {
+        if (this == &amp;other) return *this;              // ① 自赋值
+        int* fresh = new int[other.n_];                 // ② 先申请
+        for (int i = 0; i &lt; other.n_; ++i) fresh[i] = other.data_[i];
+        delete[] data_;                                 // ③ 再释放旧
+        data_ = fresh;
+        n_ = other.n_;
+        return *this;
+    }
+
+    ~Buffer() { delete[] data_; }
+
+private:
+    int n_;
+    int* data_;
+};</code></pre>
+            </figure>
+            <p><strong>更省事的写法</strong>：直接 <code>std::vector&lt;int&gt; data_;</code>，五个函数全不用写（零法则）。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv hard">较难</span>第 6 题：Shape 继承体系</div>
+        <div class="ex-body">
+          <p>定义抽象基类 <code>Shape</code>（纯虚函数 <code>area()</code>、<code>name()</code>，虚析构），派生 <code>Circle</code>、<code>Rect</code>、<code>Triangle</code>。在 main 里用 <code>std::vector&lt;std::unique_ptr&lt;Shape&gt;&gt;</code> 存放，遍历计算总面积，并找出面积最大的形状。</p>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <figure class="code">
+              <figcaption><span class="code-file">ex06.cpp</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>#include &lt;iostream&gt;
+#include &lt;memory&gt;
+#include &lt;vector&gt;
+#include &lt;string&gt;
+#include &lt;cmath&gt;
+
+class Shape {
+public:
+    virtual ~Shape() = default;
+    virtual double area() const = 0;
+    virtual std::string name() const = 0;
+};
+
+class Circle : public Shape {
+public:
+    explicit Circle(double r) : r_(r) {}
+    double area() const override { return 3.14159265358979 * r_ * r_; }
+    std::string name() const override { return "circle"; }
+private:
+    double r_;
+};
+
+class Rect : public Shape {
+public:
+    Rect(double w, double h) : w_(w), h_(h) {}
+    double area() const override { return w_ * h_; }
+    std::string name() const override { return "rect"; }
+private:
+    double w_, h_;
+};
+
+class Triangle : public Shape {
+public:
+    Triangle(double b, double h) : b_(b), h_(h) {}
+    double area() const override { return 0.5 * b_ * h_; }
+    std::string name() const override { return "triangle"; }
+private:
+    double b_, h_;
+};
+
+int main() {
+    std::vector&lt;std::unique_ptr&lt;Shape&gt;&gt; shapes;
+    shapes.push_back(std::make_unique&lt;Circle&gt;(2.0));
+    shapes.push_back(std::make_unique&lt;Rect&gt;(3.0, 4.0));
+    shapes.push_back(std::make_unique&lt;Triangle&gt;(6.0, 5.0));
+
+    double total = 0.0;
+    const Shape* biggest = nullptr;
+
+    for (const auto&amp; s : shapes) {
+        double a = s-&gt;area();
+        total += a;
+        std::cout &lt;&lt; s-&gt;name() &lt;&lt; " area = " &lt;&lt; a &lt;&lt; "\n";
+        if (biggest == nullptr || a &gt; biggest-&gt;area()) {
+            biggest = s.get();                  // get() 拿裸指针，不转移所有权
+        }
+    }
+
+    std::cout &lt;&lt; "total = " &lt;&lt; total &lt;&lt; "\n";
+    std::cout &lt;&lt; "biggest = " &lt;&lt; biggest-&gt;name() &lt;&lt; "\n";
+    return 0;
+}</code></pre>
+            </figure>
+            <div class="output">circle area = 12.5664
+rect area = 12
+triangle area = 15
+total = 39.5664
+biggest = triangle</div>
+            <p><strong>考点</strong>：① 抽象类不能实例化，只能通过指针/引用使用；② <code>unique_ptr&lt;Shape&gt;</code> 存派生类需要虚析构才能正确释放；③ <code>.get()</code> 返回裸指针但不影响所有权；④ 所有 <code>area()</code>、<code>name()</code> 都要加 <code>const</code> 和 <code>override</code>。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv hard">较难</span>第 7 题：虚析构实验</div>
+        <div class="ex-body">
+          <p>写两个版本（析构非虚 / 析构虚）的基类和派生类，派生类里 <code>new</code> 一块内存并在析构里释放。用全局计数器统计「申请 - 释放」的差值，证明非虚析构会泄漏。</p>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <figure class="code">
+              <figcaption><span class="code-file">ex07.cpp</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>#include &lt;iostream&gt;
+
+long long g_allocated = 0;
+
+class BaseBad {
+public:
+    ~BaseBad() = default;                  // 非虚
+};
+
+class DerivedBad : public BaseBad {
+public:
+    DerivedBad() : buf_(new int[1000]) { g_allocated += sizeof(int) * 1000; }
+    ~DerivedBad() { delete[] buf_; g_allocated -= sizeof(int) * 1000; }
+private:
+    int* buf_;
+};
+
+class BaseGood {
+public:
+    virtual ~BaseGood() = default;         // 虚
+};
+
+class DerivedGood : public BaseGood {
+public:
+    DerivedGood() : buf_(new int[1000]) { g_allocated += sizeof(int) * 1000; }
+    ~DerivedGood() { delete[] buf_; g_allocated -= sizeof(int) * 1000; }
+private:
+    int* buf_;
+};
+
+int main() {
+    {
+        BaseBad* p = new DerivedBad();
+        delete p;                          // 只调 ~BaseBad
+    }
+    std::cout &lt;&lt; "非虚析构后泄漏: " &lt;&lt; g_allocated &lt;&lt; " 字节\n";   // 4000
+
+    g_allocated = 0;
+    {
+        BaseGood* p = new DerivedGood();
+        delete p;                          // 正确析构
+    }
+    std::cout &lt;&lt; "虚析构后泄漏: " &lt;&lt; g_allocated &lt;&lt; " 字节\n";     // 0
+    return 0;
+}</code></pre>
+            </figure>
+            <div class="output">非虚析构后泄漏: 4000 字节
+虚析构后泄漏: 0 字节</div>
+            <p><strong>考点</strong>：非虚析构造成的是「部分析构」——基类部分被销毁，派生类部分的内存泄漏。<strong>这种泄漏不崩溃、不报错，只会在长时间运行后 OOM</strong>，所以在 AI Infra 里（显存泄漏）尤其致命。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv hard">较难</span>第 8 题：const 正确性改造</div>
+        <div class="ex-body">
+          <p>下面这个类所有 getter 都没加 <code>const</code>，导致 <code>print(const Tensor&amp;)</code> 无法使用。改造它，并说明哪些函数能加 const、哪些不能。</p>
+          <figure class="code">
+            <figcaption><span class="code-file">before.cpp</span><button class="copy" type="button">复制</button></figcaption>
+            <pre><code>class Tensor {
+public:
+    Tensor(int n) : n_(n), data_(new float[n]()) {}
+    ~Tensor() { delete[] data_; }
+
+    int size() { return n_; }
+    float* data() { return data_; }
+    float at(int i) { return data_[i]; }
+    void fill(float v) { for (int i = 0; i &lt; n_; ++i) data_[i] = v; }
+
+private:
+    int n_;
+    float* data_;
+};</code></pre>
+          </figure>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <figure class="code">
+              <figcaption><span class="code-file">after.cpp</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>#include &lt;iostream&gt;
+
+class Tensor {
+public:
+    explicit Tensor(int n) : n_(n), data_(new float[n]()) {}
+    ~Tensor() { delete[] data_; }
+
+    // 能加 const：只读
+    int size() const { return n_; }
+    float at(int i) const { return data_[i]; }
+
+    // 加 const 但要改数据？不行。提供两个版本：
+    float* data() { return data_; }                             // 非 const 对象 → 可写指针
+    const float* data() const { return data_; }                 // const 对象 → 只读指针
+
+    // 不能加 const：会修改对象
+    void fill(float v) { for (int i = 0; i &lt; n_; ++i) data_[i] = v; }
+
+private:
+    int n_;
+    float* data_;
+};
+
+void print(const Tensor&amp; t) {
+    std::cout &lt;&lt; "size=" &lt;&lt; t.size() &lt;&lt; " data[0]=" &lt;&lt; t.at(0) &lt;&lt; "\n";
+}
+
+int main() {
+    Tensor t(4);
+    t.fill(1.5f);
+    print(t);
+    std::cout &lt;&lt; "通过 const data() 读: " &lt;&lt; t.data()[0] &lt;&lt; "\n";
+    return 0;
+}</code></pre>
+            </figure>
+            <p><strong>答案要点</strong>：① 只读函数加 <code>const</code>；② 需要返回「可修改的内部指针」的函数要提供 const / 非 const 两个重载（这是标准库 <code>vector::data()</code>、<code>operator[]</code> 的做法）；③ 修改状态的函数不能加 const。</p>
+            <p>注意 <code>const float* data() const</code>：第一个 const 是说「指向的数据不能改」，第二个 const 是说「这个函数不修改对象」。两个 const 位置不同、含义不同——这正是 3.10 节讲的内容。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv hard">较难</span>第 9 题：设计一个迷你 Tensor</div>
+        <div class="ex-body">
+          <p>综合运用本章知识，设计一个 <code>Tensor</code> 类：</p>
+          <ul>
+            <li>用 <code>std::vector&lt;float&gt;</code> 存数据，记录 <code>rows_</code>、<code>cols_</code></li>
+            <li>构造时校验尺寸，提供 <code>at(i, j)</code> 访问（越界抛异常）</li>
+            <li>实现 <code>operator+</code>（形状不匹配抛异常）、<code>operator*</code>（数乘）</li>
+            <li>实现 <code>transpose()</code>、<code>sum()</code>、<code>&lt;&lt;</code> 打印</li>
+            <li>零法则：不写析构、拷贝、移动</li>
+          </ul>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <figure class="code">
+              <figcaption><span class="code-file">ex09.cpp</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>#include &lt;iostream&gt;
+#include &lt;vector&gt;
+#include &lt;stdexcept&gt;
+#include &lt;iomanip&gt;
+
+class Tensor {
+public:
+    Tensor(int rows, int cols) : rows_(rows), cols_(cols), data_(rows * cols, 0.0f) {
+        if (rows &lt;= 0 || cols &lt;= 0) {
+            throw std::invalid_argument("shape must be positive");
+        }
+    }
+
+    int rows() const { return rows_; }
+    int cols() const { return cols_; }
+    int size() const { return rows_ * cols_; }
+
+    float&amp; at(int i, int j) {
+        check(i, j);
+        return data_[i * cols_ + j];
+    }
+    float at(int i, int j) const {
+        check(i, j);
+        return data_[i * cols_ + j];
+    }
+
+    Tensor operator+(const Tensor&amp; o) const {
+        if (rows_ != o.rows_ || cols_ != o.cols_) {
+            throw std::invalid_argument("shape mismatch");
+        }
+        Tensor r(rows_, cols_);
+        for (int k = 0; k &lt; size(); ++k) r.data_[k] = data_[k] + o.data_[k];
+        return r;                          // 返回值，靠 RVO 不拷贝
+    }
+
+    Tensor operator*(float k) const {
+        Tensor r(rows_, cols_);
+        for (int i = 0; i &lt; size(); ++i) r.data_[i] = data_[i] * k;
+        return r;
+    }
+
+    Tensor transpose() const {
+        Tensor r(cols_, rows_);
+        for (int i = 0; i &lt; rows_; ++i) {
+            for (int j = 0; j &lt; cols_; ++j) {
+                r.at(j, i) = at(i, j);
+            }
+        }
+        return r;
+    }
+
+    float sum() const {
+        float s = 0.0f;
+        for (float v : data_) s += v;
+        return s;
+    }
+
+    friend std::ostream&amp; operator&lt;&lt;(std::ostream&amp; os, const Tensor&amp; t) {
+        for (int i = 0; i &lt; t.rows_; ++i) {
+            for (int j = 0; j &lt; t.cols_; ++j) {
+                os &lt;&lt; std::setw(6) &lt;&lt; t.at(i, j) &lt;&lt; " ";
+            }
+            os &lt;&lt; "\n";
+        }
+        return os;
+    }
+
+private:
+    void check(int i, int j) const {
+        if (i &lt; 0 || i &gt;= rows_ || j &lt; 0 || j &gt;= cols_) {
+            throw std::out_of_range("index out of range");
+        }
+    }
+
+    int rows_;
+    int cols_;
+    std::vector&lt;float&gt; data_;      // 一维连续存储，零法则
+};
+
+int main() {
+    Tensor a(2, 3);
+    for (int i = 0; i &lt; 2; ++i)
+        for (int j = 0; j &lt; 3; ++j)
+            a.at(i, j) = static_cast&lt;float&gt;(i * 3 + j + 1);
+
+    std::cout &lt;&lt; "a =\n" &lt;&lt; a;
+    std::cout &lt;&lt; "a sum = " &lt;&lt; a.sum() &lt;&lt; "\n";
+
+    Tensor b = a * 2.0f;
+    std::cout &lt;&lt; "a*2 =\n" &lt;&lt; b;
+
+    std::cout &lt;&lt; "a+b =\n" &lt;&lt; (a + b);
+    std::cout &lt;&lt; "a^T =\n" &lt;&lt; a.transpose();
+
+    try {
+        a.at(5, 5);
+    } catch (const std::exception&amp; e) {
+        std::cout &lt;&lt; "越界: " &lt;&lt; e.what() &lt;&lt; "\n";
+    }
+    return 0;
+}</code></pre>
+            </figure>
+            <p><strong>考点</strong>：① <code>std::vector&lt;float&gt;</code> 作为成员 → 零法则，不写析构/拷贝/移动；② 一维存储 + <code>i * cols + j</code> 算下标，这是张量的真实存储方式；③ const 与非 const 两版 <code>at()</code>；④ <code>operator+</code> 返回值而不是引用。</p>
+            <p>这个类已经具备 PyTorch <code>Tensor</code> 的雏形了。<code>stride</code>、广播、自动微分都是在这个骨架上长出来的。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="note">
+        <div class="hd">本章通过标准</div>
+        <p>能不看资料写出「深拷贝版本」的类（含自赋值保护）；能解释浅拷贝为什么会导致 double free；能说出虚函数、虚析构、纯虚函数各自的作用；<br>
+        能独立完成第 3 题（String 类）和第 9 题（Tensor 类）。</p>
+      </div>
+
+      <div class="pager">
+        <a href="./ch03-memory.html">
+          <span class="dir">← 上一章</span>
+          <span class="ttl">第 3 章 · 内存与指针</span>
+        </a>
+        <a class="next" href="./ch05-stl.html">
+          <span class="dir">下一章 →</span>
+          <span class="ttl">第 5 章 · STL 标准库</span>
+        </a>
+      </div>
+    </section>
+
+  </main>
+</div>
+
+<footer class="page-foot">
+  C++ 快速入门 · 第 4 章 · 配套源码 <code>code/ch04_oop.cpp</code>
+</footer>
+
+<script src="./assets/app.js"></script>
+</body>
+</html>

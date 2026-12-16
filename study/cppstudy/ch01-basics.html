@@ -1,0 +1,1210 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>第 1 章 · 基础语法：从第一行代码到控制流</title>
+<link rel="stylesheet" href="./assets/style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="brand" href="./index.html"><span class="dot"></span>C++ 快速入门</a>
+    <nav class="topnav">
+      <a href="./index.html">首页</a>
+      <a href="./ch01-basics.html" class="on">1 基础</a>
+      <a href="./ch02-functions.html">2 函数</a>
+      <a href="./ch03-memory.html">3 内存</a>
+      <a href="./ch04-oop.html">4 对象</a>
+      <a href="./ch05-stl.html">5 STL</a>
+      <a href="./ch06-modern.html">6 现代</a>
+      <a href="./ch07-engineering.html">7 工程</a>
+    </nav>
+  </div>
+</header>
+
+<div class="hero">
+  <div class="kicker">Chapter 01</div>
+  <h1>基础语法：<span class="grad">把"能跑"的感觉建立起来</span></h1>
+  <p class="lede">
+    这一章我们把第一个程序拆到骨头，然后依次搞清楚：数据有哪些类型、变量怎么初始化才不出错、
+    <code>const</code>/<code>auto</code> 到底该什么时候用、类型转换的坑在哪、控制流怎么写才不写错边界。
+    最后用 10 道练习把手上功夫练出来。
+  </p>
+  <div class="meta-line">
+    <span>· 预计用时 3～4 小时</span>
+    <span>· 练习 10 题</span>
+    <span>· 配套源码 code/ch01_basics.cpp</span>
+  </div>
+</div>
+
+<div class="layout">
+
+  <aside class="toc">
+    <div class="toc-title">本章目录</div>
+    <a href="#s1">1.1 第一个程序逐行拆解</a>
+    <a href="#s2">1.2 基本类型与字节数</a>
+    <a href="#s3">1.3 变量与四种初始化</a>
+    <a href="#s4">1.4 const / constexpr / auto</a>
+    <a href="#s5">1.5 运算符与类型转换</a>
+    <a href="#s6">1.6 控制流</a>
+    <a href="#s7">1.7 作用域与生命周期</a>
+    <a href="#s8">1.8 输入输出</a>
+    <a href="#ex">1.9 练习（10 题）</a>
+  </aside>
+
+  <main>
+
+    <section id="s1">
+      <h2><span class="sec-num">1.1</span>第一个程序逐行拆解</h2>
+
+      <p>先把这段代码编译跑通，然后我们一行一行问「为什么」。</p>
+
+      <figure class="code">
+        <figcaption><span class="code-file">hello.cpp</span><span class="tag">可编译</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;iostream&gt;    // ① 头文件：声明了 std::cout 这个对象
+
+int main() {                            // ② 入口函数，操作系统从这里开始执行
+    std::cout &lt;&lt; "Hello, C++" &lt;&lt; std::endl;   // ③ 输出
+    return 0;                           // ④ 退出码：0 表示成功
+}</code></pre>
+      </figure>
+
+      <h3>① 为什么是 <code>#include</code> 而不是 <code>import</code></h3>
+
+      <p><code>#include</code> 是预处理指令，做的事情非常原始：<strong>把那个文件的内容原地复制粘贴进来</strong>。你在首页看到过，<code>g++ -E</code> 生成的 <code>.i</code> 文件有几万行，就是这个原因。</p>
+
+      <p>所以严格说 C++ 没有「模块导入」的概念（C++20 才引入 <code>import</code>，但生态还没普及），有的只是文本替换。理解这一点，你才能解释为什么头文件里不能写函数定义（第 7 章详解）。</p>
+
+      <h3>② <code>main</code> 的三种合法写法</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">main 的签名</span><span class="tag">语法</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>int main() { ... }                              // 最常见
+int main(int argc, char* argv[]) { ... }        // 需要读命令行参数时用
+int main(int argc, char** argv) { ... }         // 和上面完全等价，只是写法不同</code></pre>
+      </figure>
+
+      <p><code>argc</code> 是参数个数（至少为 1，因为程序名本身算一个），<code>argv</code> 是参数字符串数组。比如运行 <code>.\app.exe train --epochs 10</code>，那么 <code>argc == 4</code>，<code>argv[0]</code> 是 <code>"app.exe"</code>，<code>argv[1]</code> 是 <code>"train"</code>，以此类推。</p>
+
+      <p>注意：<strong>不写 <code>return 0;</code> 也能编译通过</strong>，因为标准规定 <code>main</code> 函数末尾会隐式 <code>return 0</code>。但建议显式写，养成习惯。</p>
+
+      <h3>③ <code>std::</code> 是什么，为什么要一遍遍写</h3>
+
+      <p><code>std</code> 是标准库的命名空间（namespace）。C++ 标准库把所有东西都塞进 <code>std</code> 这个名字里，避免和你自己的代码撞名。不加 <code>std::</code> 编译器就找不到 <code>cout</code>。</p>
+
+      <p>你可能见过别人写 <code>using namespace std;</code> 然后直接用 <code>cout</code>。这能少打字，但它相当于「把 std 里所有名字都倒进当前作用域」，在真实工程里很容易撞名（比如你自己写了个 <code>count</code> 函数，就和 <code>std::count</code> 冲突了）。<strong>学习阶段可以用，写项目时别用</strong>。这套教程统一用 <code>std::</code> 全写，帮你养成工程习惯。</p>
+
+      <h3>④ <code>&lt;&lt;</code> 到底是什么</h3>
+
+      <p><code>&lt;&lt;</code> 是左移运算符被「重载」成了输出。你可以把它理解成：</p>
+
+      <div class="note">
+        <div class="hd">心法：把 cout 想象成一条传送带</div>
+        <p><code>std::cout &lt;&lt; a &lt;&lt; b &lt;&lt; c;</code> 从左到右，把 a、b、c 依次放上传送带，最后送到屏幕。<br>
+        因为 <code>&lt;&lt;</code> 返回的仍然是 <code>cout</code> 本身，所以可以无限串联。第 4 章讲运算符重载时你会看到它的实现原理。</p>
+      </div>
+
+      <p><code>std::endl</code> 有两个作用：换行 + 刷新缓冲区。注意它和 <code>"\n"</code> 不完全一样——<code>"\n"</code> 只换行不刷新。大量输出时用 <code>"\n"</code> 更快（少了几万次刷盘），这是个小性能细节，AI Infra 里打日志会用到。</p>
+    </section>
+
+    <section id="s2">
+      <h2><span class="sec-num">1.2</span>基本类型与字节数</h2>
+
+      <p>C++ 的类型系统比 Python 严格得多：<strong>每个变量在编译期就确定了大小</strong>，存什么样的数、占多少字节，编译器全知道。这既带来了性能，也带来了溢出、精度丢失这些麻烦。</p>
+
+      <h3>常用类型对照表</h3>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>类型</th><th>常见字节数</th><th>取值范围</th><th>什么时候用</th></tr></thead>
+          <tbody>
+            <tr><td><code>bool</code></td><td>1</td><td><code>true</code> / <code>false</code></td><td>开关、判断结果</td></tr>
+            <tr><td><code>char</code></td><td>1</td><td>-128 ~ 127 或 0 ~ 255</td><td>单个字符、原始字节</td></tr>
+            <tr><td><code>short</code></td><td>2</td><td>-32768 ~ 32767</td><td>很少用，除非要省内存</td></tr>
+            <tr><td><code>int</code></td><td>4</td><td>约 ±21 亿</td><td>默认整数类型</td></tr>
+            <tr><td><code>long</code></td><td><strong>4（Win）/ 8（Linux）</strong></td><td>看平台</td><td>别用！平台不一致</td></tr>
+            <tr><td><code>long long</code></td><td>8</td><td>约 ±9.2×10<sup>18</sup></td><td>确实需要 64 位整数时</td></tr>
+            <tr><td><code>float</code></td><td>4</td><td>约 7 位有效数字</td><td>显存紧张、精度要求低</td></tr>
+            <tr><td><code>double</code></td><td>8</td><td>约 15 位有效数字</td><td>默认浮点类型</td></tr>
+            <tr><td><code>size_t</code></td><td>8（64 位系统）</td><td>无符号</td><td>表示大小、长度、下标</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="warn">
+        <div class="hd"><code>long</code> 是个陷阱，直接用固定宽度整数</div>
+        <p>32 位 Windows 上 <code>long</code> 是 4 字节，64 位 Linux 上却是 8 字节。同一份代码在两个平台行为不同，这种 bug 极难查。</p>
+        <p>工程里推荐用 <code>&lt;cstdint&gt;</code> 提供的<strong>固定宽度类型</strong>：<code>int8_t</code>、<code>int16_t</code>、<code>int32_t</code>、<code>int64_t</code> 和对应的 <code>uint32_t</code> 等。字节数写死在名字里，跨平台完全一致。<strong>AI Infra 代码里几乎只用这套</strong>（因为要和 GPU 的 int8/fp16 数据类型对齐）。</p>
+      </div>
+
+      <h3>亲手验证每个类型的大小</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">sizeof_demo.cpp</span><span class="tag">可编译</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;iostream&gt;
+#include &lt;cstdint&gt;
+
+int main() {
+    std::cout &lt;&lt; "bool      : " &lt;&lt; sizeof(bool)      &lt;&lt; " 字节\n";
+    std::cout &lt;&lt; "char      : " &lt;&lt; sizeof(char)      &lt;&lt; " 字节\n";
+    std::cout &lt;&lt; "short     : " &lt;&lt; sizeof(short)     &lt;&lt; " 字节\n";
+    std::cout &lt;&lt; "int       : " &lt;&lt; sizeof(int)       &lt;&lt; " 字节\n";
+    std::cout &lt;&lt; "long      : " &lt;&lt; sizeof(long)      &lt;&lt; " 字节\n";
+    std::cout &lt;&lt; "long long : " &lt;&lt; sizeof(long long) &lt;&lt; " 字节\n";
+    std::cout &lt;&lt; "float     : " &lt;&lt; sizeof(float)     &lt;&lt; " 字节\n";
+    std::cout &lt;&lt; "double    : " &lt;&lt; sizeof(double)    &lt;&lt; " 字节\n";
+    std::cout &lt;&lt; "int32_t   : " &lt;&lt; sizeof(int32_t)   &lt;&lt; " 字节\n";
+    std::cout &lt;&lt; "指针      : " &lt;&lt; sizeof(void*)     &lt;&lt; " 字节\n";
+    return 0;
+}</code></pre>
+      </figure>
+
+      <div class="output">bool      : 1 字节
+char      : 1 字节
+short     : 2 字节
+int       : 4 字节
+long      : 4 字节
+long long : 8 字节
+float     : 4 字节
+double    : 8 字节
+int32_t   : 4 字节
+指针      : 8 字节</div>
+
+      <p>注意最后一行：指针在 64 位系统上是 8 字节。因为地址是 64 位的。<strong>指针大小和数据大小无关</strong>，<code>int*</code> 和 <code>double*</code> 都是 8 字节，区别只在于「解引用时读几个字节、怎么解释这些字节」。</p>
+
+      <h3>整数的溢出：不会报错，只会悄悄出错</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">overflow.cpp</span><span class="tag">可编译</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;iostream&gt;
+#include &lt;climits&gt;      // INT_MAX 在这里定义
+
+int main() {
+    int max_int = INT_MAX;            // 2147483647
+    std::cout &lt;&lt; "INT_MAX     = " &lt;&lt; max_int &lt;&lt; "\n";
+    std::cout &lt;&lt; "INT_MAX + 1 = " &lt;&lt; max_int + 1 &lt;&lt; "\n";   // 溢出！
+    return 0;
+}</code></pre>
+      </figure>
+
+      <div class="output">INT_MAX     = 2147483647
+INT_MAX + 1 = -2147483648</div>
+
+      <p>加一变成了负数。这就是「有符号整数溢出」，C++ 标准说是<strong>未定义行为</strong>（UB），只是实际运行时按补码回绕了。编译器优化时可能利用「有符号数不会溢出」这个假设，做出让你完全看不懂的事情。</p>
+
+      <p><strong>实用结论</strong>：算大数（比如 token 数量、参数量、显存字节数）用 <code>int64_t</code>。<code>int</code> 只能表示到 21 亿，而 7B 模型的参数量是 70 亿，早就溢出了。</p>
+
+      <div class="tip">
+        <div class="hd">浮点数也有"溢出"，叫精度丢失</div>
+        <p><code>float</code> 只有约 7 位有效数字，所以 <code>float</code> 存 123456789 会变成 123456792。更经典的例子是 <code>0.1 + 0.2 != 0.3</code>，因为 0.1 在二进制里是无限循环小数。判断浮点相等要写成 <code>std::abs(a - b) &lt; 1e-9</code>，不能写 <code>a == b</code>。</p>
+      </div>
+    </section>
+
+    <section id="s3">
+      <h2><span class="sec-num">1.3</span>变量与四种初始化</h2>
+
+      <h3>先记住最重要的一条</h3>
+
+      <div class="danger">
+        <div class="hd">局部变量不会自动清零</div>
+        <p>这是从 Python 转过来最容易踩的坑。Python 里 <code>x = 0</code> 是必须写的，C++ 里如果你写 <code>int x;</code> 然后直接用，<strong>里面是上一个函数残留的垃圾值</strong>，可能是 0，也可能是 32767，看运气。</p>
+        <p>所以：<strong>定义变量时永远给它一个初始值</strong>。这是最低成本的 bug 预防。</p>
+      </div>
+
+      <figure class="code">
+        <figcaption><span class="code-file">uninit.cpp</span><span class="tag">反例，别学</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;iostream&gt;
+
+int main() {
+    int x;                  // 未初始化，值是不确定的
+    std::cout &lt;&lt; x &lt;&lt; "\n";  // 输出什么完全看运气
+    int sum;
+    sum += 1;               // 在垃圾值上加 1，毫无意义
+    std::cout &lt;&lt; sum &lt;&lt; "\n";
+    return 0;
+}</code></pre>
+      </figure>
+
+      <h3>四种初始化写法</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">init.cpp</span><span class="tag">可编译</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;iostream&gt;
+
+int main() {
+    int a = 5;          // 1. 拷贝初始化（C 风格，最熟悉）
+    int b(5);           // 2. 直接初始化（构造函数风格）
+    int c{5};           // 3. 列表初始化（C++11 推荐）
+    int d = {5};        // 4. 拷贝列表初始化
+
+    int e{};            // 5. 空花括号 = 值初始化为 0，比 int e; 安全
+    std::cout &lt;&lt; a + b + c + d &lt;&lt; " " &lt;&lt; e &lt;&lt; "\n";   // 20 0
+    return 0;
+}</code></pre>
+      </figure>
+
+      <p>四种写法对 <code>int</code> 效果一样，但对复杂类型（比如 <code>std::vector</code>）差别很大，第 5 章会遇到。现在只需记住：<strong>统一用花括号初始化 <code>int c{5};</code></strong>，因为它是唯一能防止「窄化转换」的写法。</p>
+
+      <h3>花括号的核心价值：拦住危险的隐式转换</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">narrowing.cpp</span><span class="tag">编译会报错</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>int a = 3.99;      // 合法，但 a 变成 3，小数部分被悄悄扔掉
+int b{3.99};       // 编译错误！花括号不允许窄化
+int c{1000000000000};  // 编译错误！超出了 int 的范围</code></pre>
+      </figure>
+
+      <p>第一条语句让 3.99 悄悄变成 3，不报任何错——这是真实项目里「精度莫名其妙丢失」的常见原因。第二条直接编译失败，逼你面对问题。<strong>报错比静默出错好一万倍</strong>，这就是花括号的价值。</p>
+
+      <h3>命名规范</h3>
+
+      <p>没有强制规定，但工程界事实标准大致是：</p>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>对象</th><th>风格</th><th>例子</th></tr></thead>
+          <tbody>
+            <tr><td>普通变量、函数</td><td>snake_case 或 camelCase</td><td><code>token_count</code> / <code>tokenCount</code></td></tr>
+            <tr><td>常量</td><td>前缀 k 或全大写</td><td><code>kMaxBatch</code> / <code>MAX_BATCH</code></td></tr>
+            <tr><td>类名</td><td>PascalCase</td><td><code>TensorBuffer</code></td></tr>
+            <tr><td>成员变量</td><td>尾部下划线</td><td><code>size_</code>、<code>data_</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>变量名要能一眼看出含义。AI Infra 代码里 <code>n</code>、<code>d</code> 通常代表 batch size 和 hidden dim，这种缩写是行业共识，可以用。</p>
+    </section>
+
+    <section id="s4">
+      <h2><span class="sec-num">1.4</span>const / constexpr / auto</h2>
+
+      <p>这三个关键字在真实 C++ 代码里出现的频率极高，必须彻底理解。</p>
+
+      <h3>const：这个值不许改</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">const_demo.cpp</span><span class="tag">可编译</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;iostream&gt;
+
+int main() {
+    const int kMaxSeq = 2048;   // 编译期就固定，之后任何修改都会编译失败
+    // kMaxSeq = 4096;          // 取消注释试试，编译器会拦下来
+
+    int batch = 8;
+    const int total = kMaxSeq * batch;  // 用 const 变量算出来的也是 const
+
+    std::cout &lt;&lt; kMaxSeq &lt;&lt; " " &lt;&lt; total &lt;&lt; "\n";
+    return 0;
+}</code></pre>
+      </figure>
+
+      <p><code>const</code> 有两个作用：一是<strong>防自己写错</strong>（想改常量时立刻报错），二是<strong>告诉读代码的人「这个值不会变」</strong>，降低理解成本。工程里凡是「不该被修改的东西」都该加 <code>const</code>。</p>
+
+      <h3>constexpr：这个值在编译期就算好了</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">constexpr_demo.cpp</span><span class="tag">可编译</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;iostream&gt;
+
+constexpr int square(int x) { return x * x; }   // 可以在编译期求值的函数
+
+int main() {
+    constexpr int a = square(12);     // 编译期就算出 144，运行时零开销
+    int n = 5;
+    // constexpr int b = square(n);   // 编译错误：n 是运行期的值
+
+    const int c = square(n);          // 合法，但这是运行期计算
+    std::cout &lt;&lt; a &lt;&lt; " " &lt;&lt; c &lt;&lt; "\n";
+    return 0;
+}</code></pre>
+      </figure>
+
+      <p>区别一句话：<strong><code>const</code> 说「我不改」，<code>constexpr</code> 说「编译时就能算出来」</strong>。<code>constexpr</code> 更强，能用它的地方优先用它。</p>
+
+      <div class="tip">
+        <div class="hd">为什么要关心「编译期算好」</div>
+        <p>编译期算好的值直接变成机器码里的一个常数，运行时不需要任何计算和内存访问。在 GPU kernel 里这是核心优化手段：模板参数、数组维度、循环展开次数都必须是编译期常量，否则编译器无法为你生成最优指令。</p>
+      </div>
+
+      <h3>auto：让编译器帮你写类型</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">auto_demo.cpp</span><span class="tag">可编译</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;iostream&gt;
+#include &lt;vector&gt;
+#include &lt;string&gt;
+
+int main() {
+    auto i = 42;                 // i 是 int
+    auto d = 3.14;               // d 是 double（不是 float！）
+    auto s = std::string("abc"); // s 是 std::string
+
+    std::vector&lt;int&gt; v{1, 2, 3};
+    for (auto x : v) {           // 拷贝一份，改 x 不影响 v
+        x *= 2;
+    }
+    for (auto&amp; x : v) {          // 引用，改 x 会改 v
+        x *= 2;
+    }
+    for (const auto&amp; x : v) {    // 只读引用，最常用的写法
+        std::cout &lt;&lt; x &lt;&lt; " ";   // 输出 4 8 12
+    }
+    std::cout &lt;&lt; "\n";
+    return 0;
+}</code></pre>
+      </figure>
+
+      <div class="output">4 8 12</div>
+
+      <p><code>auto</code> 的规则：<strong>默认丢掉 <code>const</code> 和引用</strong>。所以要保留它们必须显式写 <code>auto&amp;</code> 或 <code>const auto&amp;</code>。</p>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>写法</th><th>含义</th><th>什么时候用</th></tr></thead>
+          <tbody>
+            <tr><td><code>auto x</code></td><td>拷贝一份</td><td>只读、且是基本类型（int/double/指针）</td></tr>
+            <tr><td><code>auto&amp; x</code></td><td>引用，可修改原对象</td><td>需要修改容器里的元素</td></tr>
+            <tr><td><code>const auto&amp; x</code></td><td>只读引用，不拷贝</td><td><strong>遍历容器时的默认选择</strong></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>为什么遍历容器默认用 <code>const auto&amp;</code>？因为 <code>auto x</code> 会把每个元素<strong>复制</strong>一份。元素是 <code>int</code> 时无所谓，几纳秒；元素是个大对象（比如一个 1MB 的 buffer）时就是灾难。养成写 <code>const auto&amp;</code> 的习惯，不用每次判断元素大小。</p>
+
+      <div class="warn">
+        <div class="hd">auto 不能滥用</div>
+        <p>如果表达式类型不明显，用 <code>auto</code> 会让代码难读。比如 <code>auto result = compute();</code>，读代码的人完全不知道 result 是什么类型。<strong>基本类型建议显式写，模板/迭代器/长类型名用 auto</strong>。</p>
+      </div>
+    </section>
+
+    <section id="s5">
+      <h2><span class="sec-num">1.5</span>运算符与类型转换</h2>
+
+      <h3>整数除法：最高频的 bug</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">div_demo.cpp</span><span class="tag">可编译</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;iostream&gt;
+
+int main() {
+    int a = 7, b = 2;
+
+    std::cout &lt;&lt; "7 / 2      = " &lt;&lt; a / b &lt;&lt; "\n";              // 3   小数部分直接丢弃
+    std::cout &lt;&lt; "7 % 2      = " &lt;&lt; a % b &lt;&lt; "\n";              // 1   取余
+    std::cout &lt;&lt; "7.0 / 2    = " &lt;&lt; 7.0 / b &lt;&lt; "\n";            // 3.5 有一边是 double 就是浮点除法
+    std::cout &lt;&lt; "7 / 2.0    = " &lt;&lt; a / 2.0 &lt;&lt; "\n";            // 3.5
+    std::cout &lt;&lt; "float(7)/2 = " &lt;&lt; static_cast&lt;double&gt;(a) / b &lt;&lt; "\n";  // 3.5 显式转换
+
+    std::cout &lt;&lt; "-7 / 2     = " &lt;&lt; -7 / 2 &lt;&lt; "\n";             // -3  向零取整
+    std::cout &lt;&lt; "-7 % 2     = " &lt;&lt; -7 % 2 &lt;&lt; "\n";             // -1  余数符号跟着被除数
+    return 0;
+}</code></pre>
+      </figure>
+
+      <div class="output">7 / 2      = 3
+7 % 2      = 1
+7.0 / 2    = 3.5
+7 / 2.0    = 3.5
+float(7)/2 = 3.5
+-7 / 2     = -3
+-7 % 2     = -1</div>
+
+      <p>注意 <code>-7 / 2</code> 是 <code>-3</code> 而不是 <code>-4</code>：C++ 的整数除法<strong>向零取整</strong>，而不是向下取整。这个差别在做分块（tiling）计算时会导致 off-by-one 错误。</p>
+
+      <h3>隐式转换：编译器悄悄帮你转的坑</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">implicit.cpp</span><span class="tag">可编译</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;iostream&gt;
+
+int main() {
+    double d = 3.99;
+    int i = d;                       // 隐式转换，i = 3，无警告（除非 -Wconversion）
+    std::cout &lt;&lt; "i = " &lt;&lt; i &lt;&lt; "\n";
+
+    char c = 'A';
+    int code = c;                    // char 自动提升为 int，code = 65
+    std::cout &lt;&lt; "code = " &lt;&lt; code &lt;&lt; "\n";
+
+    bool flag = 42;                  // 非零 → true
+    std::cout &lt;&lt; "flag = " &lt;&lt; flag &lt;&lt; "\n";
+
+    unsigned int u = 0;
+    std::cout &lt;&lt; "u - 1 = " &lt;&lt; u - 1 &lt;&lt; "\n";   // 无符号下溢，变成 4294967295！
+    return 0;
+}</code></pre>
+      </figure>
+
+      <div class="output">i = 3
+code = 65
+flag = 1
+u - 1 = 4294967295</div>
+
+      <div class="danger">
+        <div class="hd">无符号数是个雷区</div>
+        <p><code>0u - 1</code> 会变成 42 亿，然后如果拿它做循环条件或数组下标，就是一场灾难。</p>
+        <p>更阴险的是比较：<code>for (int i = 0; i &lt; v.size(); i++)</code> 会触发警告，因为 <code>v.size()</code> 返回 <code>size_t</code>（无符号），<code>i</code> 是有符号，比较时 <code>i</code> 被转成无符号。i 为 -1 时变成 42 亿，循环直接爆炸。</p>
+        <p><strong>建议</strong>：只在「确实不可能为负」的场合用无符号（大小、长度、位运算），参与算术时优先用有符号。</p>
+      </div>
+
+      <h3>四种转换方式，只用 static_cast</h3>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>写法</th><th>用途</th><th>建议</th></tr></thead>
+          <tbody>
+            <tr><td><code>static_cast&lt;T&gt;(x)</code></td><td>普通类型转换（数值转换、上行转换）</td><td><strong>日常就用这个</strong></td></tr>
+            <tr><td><code>const_cast&lt;T&gt;(x)</code></td><td>去掉 const</td><td>几乎不该用，出现就说明设计有问题</td></tr>
+            <tr><td><code>dynamic_cast&lt;T&gt;(x)</code></td><td>多态类型的安全下行转换</td><td>第 4 章讲</td></tr>
+            <tr><td><code>reinterpret_cast&lt;T&gt;(x)</code></td><td>把内存按另一种类型重新解释</td><td>危险，但 AI Infra 里读原始字节时会用</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>避免用 C 风格的 <code>(double)a</code>：它什么都干，出了事你都不知道是哪一种转换惹的祸。<code>static_cast</code> 写明了意图，代码审查时也能被 grep 出来。</p>
+
+      <h3>其他运算符速查</h3>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>运算符</th><th>说明</th><th>注意</th></tr></thead>
+          <tbody>
+            <tr><td><code>++i</code> / <code>i++</code></td><td>自增</td><td>单独使用时两者等价；写进表达式时 <code>++i</code> 先加后取</td></tr>
+            <tr><td><code>&amp;&amp;</code> / <code>||</code></td><td>逻辑与 / 或</td><td><strong>短路求值</strong>：<code>a != 0 &amp;&amp; b / a &gt; 1</code> 是安全的</td></tr>
+            <tr><td><code>&amp;</code> / <code>|</code></td><td>按位与 / 或</td><td>别和逻辑运算符混用，<code>if (x &amp; 1)</code> 是判断奇偶</td></tr>
+            <tr><td><code>&lt;&lt;</code> / <code>&gt;&gt;</code></td><td>左移 / 右移</td><td><code>x &lt;&lt; 1</code> 相当于乘 2（编译器会自动优化）</td></tr>
+            <tr><td><code>?:</code></td><td>三目运算符</td><td><code>max = a &gt; b ? a : b</code>，简单场景比 if 清爽</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>短路求值值得多写两句，它是懒加载和防御性编程的基础：</p>
+
+      <figure class="code">
+        <figcaption><span class="code-file">short_circuit.cpp</span><span class="tag">可编译</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;iostream&gt;
+#include &lt;vector&gt;
+
+int main() {
+    std::vector&lt;int&gt; v;                  // 空容器
+
+    // 先判断非空，再访问 v[0]。顺序不能反！
+    if (!v.empty() &amp;&amp; v[0] == 42) {
+        std::cout &lt;&lt; "命中\n";
+    } else {
+        std::cout &lt;&lt; "空容器，短路了，没有访问 v[0]\n";
+    }
+    return 0;
+}</code></pre>
+      </figure>
+
+      <div class="output">空容器，短路了，没有访问 v[0]</div>
+
+      <p>因为 <code>&amp;&amp;</code> 左边是 <code>false</code>，右边根本不会执行。如果反过来写 <code>v[0] == 42 &amp;&amp; !v.empty()</code>，空容器访问 <code>v[0]</code> 就是未定义行为，程序直接崩溃。</p>
+    </section>
+
+    <section id="s6">
+      <h2><span class="sec-num">1.6</span>控制流</h2>
+
+      <h3>if / else if</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">if_demo.cpp</span><span class="tag">可编译</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;iostream&gt;
+
+int main() {
+    int score = 85;
+
+    if (score &gt;= 90) {
+        std::cout &lt;&lt; "A\n";
+    } else if (score &gt;= 80) {      // 走到这里说明 score &lt; 90 已经成立
+        std::cout &lt;&lt; "B\n";
+    } else if (score &gt;= 60) {
+        std::cout &lt;&lt; "C\n";
+    } else {
+        std::cout &lt;&lt; "D\n";
+    }
+    return 0;
+}</code></pre>
+      </figure>
+
+      <div class="output">B</div>
+
+      <div class="warn">
+        <div class="hd">两个经典陷阱</div>
+        <p><strong>陷阱一：把 <code>==</code> 写成 <code>=</code>。</strong> <code>if (score = 90)</code> 是合法的——它先把 90 赋给 score，然后判断 90 非零即真，所以永远进这个分支。有些团队习惯写 <code>if (90 == score)</code>（把常量放左边），这样写错成 <code>=</code> 会直接编译失败。现代编译器加 <code>-Wall</code> 也会警告，但靠这个习惯更保险。</p>
+        <p><strong>陷阱二：if 后面的分号。</strong> <code>if (x &gt; 0);</code> 后面多了个分号，if 的语句体就变成了空语句，后面的大括号块会<strong>无条件执行</strong>。这个 bug 编译器不会报。</p>
+      </div>
+
+      <h3>switch：多分支等值判断</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">switch_demo.cpp</span><span class="tag">可编译</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;iostream&gt;
+
+int main() {
+    int op = 2;
+
+    switch (op) {
+        case 1:
+            std::cout &lt;&lt; "加法\n";
+            break;                      // 忘了 break 会"贯穿"到下一个 case
+        case 2:
+            std::cout &lt;&lt; "减法\n";
+            break;
+        case 3:
+        case 4:                         // 多个 case 共用一段逻辑，可以不写 break
+            std::cout &lt;&lt; "乘法或除法\n";
+            break;
+        default:                        // 处理所有没列出的情况
+            std::cout &lt;&lt; "未知操作\n";
+            break;
+    }
+    return 0;
+}</code></pre>
+      </figure>
+
+      <div class="output">减法</div>
+
+      <p>switch 的三个要点：</p>
+      <ul>
+        <li><code>case</code> 后面必须是<strong>编译期常量</strong>，不能是变量。</li>
+        <li>忘记 <code>break</code> 会继续执行下一个 case 的代码（叫 fall-through）。有时这是故意的（如上面 case 3/4 共用），但大多数时候是 bug。<code>-Wall</code> 会警告。</li>
+        <li><code>switch</code> 只能比较整数和枚举（不能比较字符串和浮点数）。</li>
+      </ul>
+
+      <h3>for 循环</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">for_demo.cpp</span><span class="tag">可编译</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;iostream&gt;
+
+int main() {
+    // 标准三段式：初始化 ; 条件 ; 每轮结束后的动作
+    for (int i = 0; i &lt; 5; ++i) {
+        std::cout &lt;&lt; i &lt;&lt; " ";
+    }
+    std::cout &lt;&lt; "\n";      // 0 1 2 3 4
+
+    // 倒序
+    for (int i = 4; i &gt;= 0; --i) {
+        std::cout &lt;&lt; i &lt;&lt; " ";
+    }
+    std::cout &lt;&lt; "\n";      // 4 3 2 1 0
+
+    // 步长不为 1
+    for (int i = 0; i &lt;= 10; i += 5) {
+        std::cout &lt;&lt; i &lt;&lt; " ";
+    }
+    std::cout &lt;&lt; "\n";      // 0 5 10
+
+    // 双重循环：打印乘法表的一角
+    for (int i = 1; i &lt;= 3; ++i) {
+        for (int j = 1; j &lt;= i; ++j) {
+            std::cout &lt;&lt; i * j &lt;&lt; " ";
+        }
+        std::cout &lt;&lt; "\n";
+    }
+    return 0;
+}</code></pre>
+      </figure>
+
+      <div class="output">0 1 2 3 4
+4 3 2 1 0
+0 5 10
+1
+2 4
+3 6 9</div>
+
+      <p><strong>什么时候用 <code>&lt;=</code>，什么时候用 <code>&lt;</code>？</strong> 一个可靠的规则：<strong>循环「从 0 开始、走 n 次」就用 <code>i &lt; n</code>；循环「闭区间 a 到 b」就用 <code>i &lt;= b</code></strong>。大多数 off-by-one 错误来自这两种模式混用。</p>
+
+      <h3>while 与 do-while</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">while_demo.cpp</span><span class="tag">可编译</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;iostream&gt;
+
+int main() {
+    // while：先判断再执行，可能一次都不执行
+    int n = 5;
+    while (n &gt; 0) {
+        std::cout &lt;&lt; n &lt;&lt; " ";
+        --n;
+    }
+    std::cout &lt;&lt; "\n";          // 5 4 3 2 1
+
+    // do-while：先执行一次再判断，至少执行一次
+    int x = 100;
+    do {
+        std::cout &lt;&lt; "至少执行一次\n";
+        --x;
+    } while (x &gt; 0 &amp;&amp; x &lt; 200);   // 注意这里的分号不能省
+    return 0;
+}</code></pre>
+      </figure>
+
+      <div class="output">5 4 3 2 1
+至少执行一次</div>
+
+      <p>选择原则：<strong>次数已知用 for，条件驱动用 while，需要「先干一次再说」用 do-while</strong>。<code>do-while</code> 在菜单循环、重试逻辑里特别合适。</p>
+
+      <h3>break 与 continue</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">break_continue.cpp</span><span class="tag">可编译</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;iostream&gt;
+
+int main() {
+    for (int i = 0; i &lt; 10; ++i) {
+        if (i == 3) continue;   // 跳过本次循环剩余部分，直接进下一轮
+        if (i == 7) break;      // 整个循环结束
+        std::cout &lt;&lt; i &lt;&lt; " ";
+    }
+    std::cout &lt;&lt; "\n";          // 0 1 2 4 5 6
+    return 0;
+}</code></pre>
+      </figure>
+
+      <div class="output">0 1 2 4 5 6</div>
+
+      <div class="note">
+        <div class="hd">break 只跳出最内层循环</div>
+        <p>在双重循环里 <code>break</code> 只结束内层，外层继续。要跳出两层可以用一个 <code>bool</code> 标志位，或者把代码抽成函数用 <code>return</code>（更推荐），C++ 没有 Java 那种带标签的 break。</p>
+      </div>
+    </section>
+
+    <section id="s7">
+      <h2><span class="sec-num">1.7</span>作用域与生命周期</h2>
+
+      <h3>作用域：变量在哪些代码里"看得见"</h3>
+
+      <p>一对花括号 <code>{ }</code> 就是一个作用域。变量从定义处开始可见，到所在作用域结束处消失。</p>
+
+      <figure class="code">
+        <figcaption><span class="code-file">scope_demo.cpp</span><span class="tag">可编译</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;iostream&gt;
+
+int global = 100;               // 全局变量：整个文件都能访问
+
+int main() {
+    int a = 1;                  // 外层作用域
+    {
+        int b = 2;              // 内层作用域
+        std::cout &lt;&lt; a &lt;&lt; " " &lt;&lt; b &lt;&lt; "\n";   // 1 2，内层能看到外层
+    }
+    // std::cout &lt;&lt; b;          // 编译错误：b 已经不存在了
+
+    int a = 50;                 // 遮蔽（shadowing）：内层重新定义了 a
+    std::cout &lt;&lt; a &lt;&lt; " " &lt;&lt; global &lt;&lt; "\n";   // 50 100
+    return 0;
+}</code></pre>
+      </figure>
+
+      <div class="output">1 2
+50 100</div>
+
+      <div class="warn">
+        <div class="hd">变量遮蔽是个隐形杀手</div>
+        <p>上面第 12 行在内层重新定义了 <code>a</code>，此时外层的 <code>a</code> 被「挡住」了。虽然合法，但极易看错。加 <code>-Wshadow</code> 编译选项可以报警告。写代码时尽量别用同名变量。</p>
+      </div>
+
+      <h3>生命周期：变量什么时候被销毁</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">lifetime.cpp</span><span class="tag">可编译</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;iostream&gt;
+#include &lt;string&gt;
+
+class Tracer {
+public:
+    explicit Tracer(std::string name) : name_(std::move(name)) {
+        std::cout &lt;&lt; "[构造] " &lt;&lt; name_ &lt;&lt; "\n";
+    }
+    ~Tracer() {
+        std::cout &lt;&lt; "[析构] " &lt;&lt; name_ &lt;&lt; "\n";
+    }
+private:
+    std::string name_;
+};
+
+int main() {
+    Tracer outer("outer");
+    {
+        Tracer inner("inner");
+        std::cout &lt;&lt; "  在块内部\n";
+    }                                   // inner 在这里被销毁
+    std::cout &lt;&lt; "  块结束后\n";
+    return 0;                           // outer 在这里被销毁
+}</code></pre>
+      </figure>
+
+      <div class="output">[构造] outer
+[构造] inner
+  在块内部
+[析构] inner
+  块结束后
+[析构] outer</div>
+
+      <p>这个程序的输出顺序揭示了一条铁律：<strong>栈上的对象按「后构造先析构」的顺序销毁</strong>（像往箱子里叠盘子，最后放的最先拿走）。</p>
+
+      <p>这个机制是 C++ 最强大的特性之一（RAII）：把「清理工作」写在析构函数里，就永远不会忘记清理——因为作用域结束、异常抛出、提前 return，编译器都会保证析构函数被调用。</p>
+
+      <div class="tip">
+        <div class="hd">这段代码用到了还没学的语法，不用慌</div>
+        <p><code>class</code>、构造函数、析构函数、<code>explicit</code>、<code>std::move</code> 都是第 4、6 章的内容。现在你只需要看输出的顺序，理解「对象什么时候消失」。等学完第 4 章回来看这段代码，会发现每一行都能解释了。</p>
+      </div>
+    </section>
+
+    <section id="s8">
+      <h2><span class="sec-num">1.8</span>输入输出</h2>
+
+      <h3>cin 读取输入</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">io_demo.cpp</span><span class="tag">可编译</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;iostream&gt;
+#include &lt;string&gt;
+
+int main() {
+    int n = 0;
+    double d = 0.0;
+    std::string word;
+
+    std::cout &lt;&lt; "输入一个整数、一个浮点、一个单词（空格分隔）：";
+    std::cin &gt;&gt; n &gt;&gt; d &gt;&gt; word;
+
+    std::cout &lt;&lt; "读到：" &lt;&lt; n &lt;&lt; " | " &lt;&lt; d &lt;&lt; " | " &lt;&lt; word &lt;&lt; "\n";
+    return 0;
+}</code></pre>
+      </figure>
+
+      <div class="output">输入一个整数、一个浮点、一个单词（空格分隔）：42 3.14 hello
+读到：42 | 3.14 | hello</div>
+
+      <div class="warn">
+        <div class="hd">cin &gt;&gt; 按空白字符分隔，读不了带空格的整行</div>
+        <p><code>std::cin &gt;&gt; s</code> 遇到空格、Tab、换行就停。要读一整行（含空格）必须用 <code>std::getline(std::cin, s)</code>。</p>
+        <p>还有个经典 bug：先 <code>cin &gt;&gt; n</code> 读数字，再 <code>getline</code> 读字符串，结果 getline 读到空串。原因是 <code>cin &gt;&gt; n</code> 把换行符留在了缓冲区，getline 一上来就遇到换行，直接返回空。解决办法是中间加一句 <code>std::cin.ignore();</code> 把那个换行吃掉。</p>
+      </div>
+
+      <h3>格式化输出</h3>
+
+      <figure class="code">
+        <figcaption><span class="code-file">format_demo.cpp</span><span class="tag">可编译</span><button class="copy" type="button">复制</button></figcaption>
+        <pre><code>#include &lt;iostream&gt;
+#include &lt;iomanip&gt;     // setw / setprecision / fixed
+
+int main() {
+    double pi = 3.14159265358979;
+
+    std::cout &lt;&lt; "默认:      " &lt;&lt; pi &lt;&lt; "\n";
+    std::cout &lt;&lt; "定点 2 位: " &lt;&lt; std::fixed &lt;&lt; std::setprecision(2) &lt;&lt; pi &lt;&lt; "\n";
+
+    // 对齐表格：setw 只对后面紧邻的一个输出生效
+    for (int i = 1; i &lt;= 3; ++i) {
+        std::cout &lt;&lt; i * 111 &lt;&lt; std::setw(6) &lt;&lt; i * i * 3.5 &lt;&lt; "\n";
+    }
+    return 0;
+}</code></pre>
+      </figure>
+
+      <div class="output">默认:      3.14159
+定点 2 位: 3.14
+111   3.50
+222  14.00
+333  31.50</div>
+
+      <p>注意 <code>std::fixed</code> 是「粘性」设置（设置一次之后一直有效），而 <code>std::setw</code> 是「一次性」的（只作用于下一个输出）。这个不对称经常让人困惑。</p>
+    </section>
+
+    <section id="ex">
+      <h2><span class="sec-num">1.9</span>练习（10 题）</h2>
+
+      <p>建议新建一个 <code>practice/ch01</code> 目录，每题一个 .cpp 文件。所有题目都要求用 <code>g++ -std=c++17 -Wall</code> 编译通过且零警告。</p>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv">入门</span>第 1 题：摄氏转华氏</div>
+        <div class="ex-body">
+          <p>读入一个摄氏温度（可能有小数），输出华氏温度，保留 2 位小数。公式：<code>F = C * 9 / 5 + 32</code>。</p>
+          <p>输入 <code>36.5</code>，输出 <code>97.70</code>。</p>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <figure class="code">
+              <figcaption><span class="code-file">ex01.cpp</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>#include &lt;iostream&gt;
+#include &lt;iomanip&gt;
+
+int main() {
+    double celsius = 0.0;
+    std::cin &gt;&gt; celsius;
+
+    // 注意 9 / 5 会得到 1（整数除法），必须写成 9.0 / 5
+    double fahrenheit = celsius * 9.0 / 5.0 + 32.0;
+
+    std::cout &lt;&lt; std::fixed &lt;&lt; std::setprecision(2) &lt;&lt; fahrenheit &lt;&lt; "\n";
+    return 0;
+}</code></pre>
+            </figure>
+            <p><strong>考点</strong>：整数除法陷阱。写成 <code>celsius * 9 / 5</code> 其实也正确（因为 celsius 是 double，会先算乘法得到 double），但 <code>9 / 5 * celsius</code> 就会出错——它先算 <code>9/5 = 1</code>。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv">入门</span>第 2 题：判断闰年</div>
+        <div class="ex-body">
+          <p>读入年份，输出 <code>yes</code> 或 <code>no</code>。闰年规则：能被 4 整除但不能被 100 整除，或者能被 400 整除。</p>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <figure class="code">
+              <figcaption><span class="code-file">ex02.cpp</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>#include &lt;iostream&gt;
+
+int main() {
+    int year = 0;
+    std::cin &gt;&gt; year;
+
+    bool leap = (year % 4 == 0 &amp;&amp; year % 100 != 0) || (year % 400 == 0);
+    std::cout &lt;&lt; (leap ? "yes" : "no") &lt;&lt; "\n";
+    return 0;
+}</code></pre>
+            </figure>
+            <p><strong>考点</strong>：<code>&amp;&amp;</code> 优先级高于 <code>||</code>，所以括号可以省略，但写上更清楚。测试用例要覆盖 1900（不是）、2000（是）、2024（是）。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv">入门</span>第 3 题：九九乘法表</div>
+        <div class="ex-body">
+          <p>输出下三角形式的九九乘法表，每行末尾不留多余空格。</p>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <figure class="code">
+              <figcaption><span class="code-file">ex03.cpp</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>#include &lt;iostream&gt;
+
+int main() {
+    for (int i = 1; i &lt;= 9; ++i) {
+        for (int j = 1; j &lt;= i; ++j) {
+            if (j &gt; 1) std::cout &lt;&lt; ' ';
+            std::cout &lt;&lt; j &lt;&lt; '*' &lt;&lt; i &lt;&lt; '=' &lt;&lt; i * j;
+        }
+        std::cout &lt;&lt; "\n";
+    }
+    return 0;
+}</code></pre>
+            </figure>
+            <p><strong>考点</strong>：内层循环次数跟着外层次数变化（<code>j &lt;= i</code>），以及「末尾不留空格」这种细节处理。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv">入门</span>第 4 题：求和与统计</div>
+        <div class="ex-body">
+          <p>先读入 <code>n</code>，再读入 <code>n</code> 个整数，输出它们的和、最大值、最小值、平均值（保留 2 位小数）。</p>
+          <p>要求：<strong>不要用数组</strong>，用一个循环边读边统计。</p>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <figure class="code">
+              <figcaption><span class="code-file">ex04.cpp</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>#include &lt;iostream&gt;
+#include &lt;iomanip&gt;
+#include &lt;climits&gt;
+
+int main() {
+    int n = 0;
+    std::cin &gt;&gt; n;
+    if (n &lt;= 0) {
+        std::cout &lt;&lt; "empty\n";
+        return 0;
+    }
+
+    long long sum = 0;
+    int mx = INT_MIN;
+    int mn = INT_MAX;
+
+    for (int i = 0; i &lt; n; ++i) {
+        int x = 0;
+        std::cin &gt;&gt; x;
+        sum += x;
+        if (x &gt; mx) mx = x;
+        if (x &lt; mn) mn = x;
+    }
+
+    std::cout &lt;&lt; "sum=" &lt;&lt; sum
+              &lt;&lt; " max=" &lt;&lt; mx
+              &lt;&lt; " min=" &lt;&lt; mn
+              &lt;&lt; " avg=" &lt;&lt; std::fixed &lt;&lt; std::setprecision(2)
+              &lt;&lt; static_cast&lt;double&gt;(sum) / n &lt;&lt; "\n";
+    return 0;
+}</code></pre>
+            </figure>
+            <p><strong>考点</strong>：① 求最大值的初值不能写 0（全是负数时会错），要用 <code>INT_MIN</code>；② <code>sum</code> 用 <code>long long</code> 防止累加溢出；③ 平均值必须 <code>static_cast&lt;double&gt;</code>，否则得到整数除法结果。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv mid">中等</span>第 5 题：猜数字</div>
+        <div class="ex-body">
+          <p>程序内部固定答案 <code>target = 42</code>，循环读入用户猜测，每次提示 <code>big</code>（猜大了）、<code>small</code>（猜小了），猜中输出 <code>right</code> 并结束。如果猜了超过 5 次还没中，输出 <code>fail</code> 并结束。</p>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <figure class="code">
+              <figcaption><span class="code-file">ex05.cpp</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>#include &lt;iostream&gt;
+
+int main() {
+    constexpr int kTarget = 42;
+    constexpr int kMaxTry = 5;
+
+    int guess = 0;
+    for (int attempt = 1; attempt &lt;= kMaxTry; ++attempt) {
+        std::cin &gt;&gt; guess;
+        if (guess == kTarget) {
+            std::cout &lt;&lt; "right\n";
+            return 0;
+        }
+        std::cout &lt;&lt; (guess &gt; kTarget ? "big\n" : "small\n");
+    }
+    std::cout &lt;&lt; "fail\n";
+    return 0;
+}</code></pre>
+            </figure>
+            <p><strong>考点</strong>：用 <code>constexpr</code> 定义常量（而不是魔法数字 42 满天飞）；用 <code>return 0</code> 提前结束比维护一个 bool 标志更清晰。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv mid">中等</span>第 6 题：质数筛选</div>
+        <div class="ex-body">
+          <p>读入 <code>n</code>，输出 1 到 <code>n</code> 之间所有的质数，每行一个，末尾再输出质数总个数。</p>
+          <p>要求：判断 <code>x</code> 是否为质数时，循环只跑到 <code>i * i &lt;= x</code> 为止。</p>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <figure class="code">
+              <figcaption><span class="code-file">ex06.cpp</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>#include &lt;iostream&gt;
+
+int main() {
+    int n = 0;
+    std::cin &gt;&gt; n;
+
+    int count = 0;
+    for (int x = 2; x &lt;= n; ++x) {
+        bool is_prime = true;
+        for (int i = 2; i * i &lt;= x; ++i) {   // 关键优化
+            if (x % i == 0) {
+                is_prime = false;
+                break;
+            }
+        }
+        if (is_prime) {
+            std::cout &lt;&lt; x &lt;&lt; "\n";
+            ++count;
+        }
+    }
+    std::cout &lt;&lt; "count=" &lt;&lt; count &lt;&lt; "\n";
+    return 0;
+}</code></pre>
+            </figure>
+            <p><strong>考点</strong>：<code>i * i &lt;= x</code> 等价于 <code>i &lt;= sqrt(x)</code>，但避免了浮点运算和 <code>&lt;cmath&gt;</code> 依赖。这个优化把复杂度从 O(n) 降到 O(√n)。顺带注意 <code>i*i</code> 对很大的 x 可能溢出，工程上会写成 <code>i &lt;= x / i</code>。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv mid">中等</span>第 7 题：简易计算器</div>
+        <div class="ex-body">
+          <p>读入形如 <code>3.5 + 2</code> 的表达式（数字 空格 运算符 空格 数字），用 <code>switch</code> 输出计算结果，保留 2 位小数。除数为 0 时输出 <code>div by zero</code>。</p>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <figure class="code">
+              <figcaption><span class="code-file">ex07.cpp</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>#include &lt;iostream&gt;
+#include &lt;iomanip&gt;
+
+int main() {
+    double a = 0.0, b = 0.0;
+    char op = 0;
+    std::cin &gt;&gt; a &gt;&gt; op &gt;&gt; b;
+
+    double result = 0.0;
+    switch (op) {
+        case '+': result = a + b; break;
+        case '-': result = a - b; break;
+        case '*': result = a * b; break;
+        case '/':
+            if (b == 0.0) {
+                std::cout &lt;&lt; "div by zero\n";
+                return 0;
+            }
+            result = a / b;
+            break;
+        default:
+            std::cout &lt;&lt; "bad operator\n";
+            return 0;
+    }
+    std::cout &lt;&lt; std::fixed &lt;&lt; std::setprecision(2) &lt;&lt; result &lt;&lt; "\n";
+    return 0;
+}</code></pre>
+            </figure>
+            <p><strong>考点</strong>：<code>cin &gt;&gt; char</code> 会自动跳过空格；<code>switch</code> 的 <code>default</code> 分支处理非法输入；除零必须在除法<strong>之前</strong>判断。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv mid">中等</span>第 8 题：数字反转与回文</div>
+        <div class="ex-body">
+          <p>读入一个正整数，输出它的反转数，并判断是否回文（正着读和反着读一样）。只能用整数运算，不能转成字符串。</p>
+          <p>输入 <code>12321</code>，输出 <code>12321</code> 和 <code>palindrome</code>。</p>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <figure class="code">
+              <figcaption><span class="code-file">ex08.cpp</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>#include &lt;iostream&gt;
+
+int main() {
+    long long n = 0;
+    std::cin &gt;&gt; n;
+
+    long long original = n;
+    long long reversed = 0;
+    while (n &gt; 0) {
+        reversed = reversed * 10 + n % 10;   // 每次把最低位接到结果末尾
+        n /= 10;
+    }
+
+    std::cout &lt;&lt; reversed &lt;&lt; "\n";
+    std::cout &lt;&lt; (reversed == original ? "palindrome" : "not palindrome") &lt;&lt; "\n";
+    return 0;
+}</code></pre>
+            </figure>
+            <p><strong>考点</strong>：<code>% 10</code> 取最低位、<code>/= 10</code> 去掉最低位，这是处理整数数位的标准套路。用 <code>long long</code> 是因为反转后可能超出 <code>int</code> 范围（比如 1999999999 反转后超过 21 亿）。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv hard">较难</span>第 9 题：找 bug</div>
+        <div class="ex-body">
+          <p>下面这段代码想求 1 到 n 的阶乘，找出所有问题（至少 3 个）。</p>
+          <figure class="code">
+            <figcaption><span class="code-file">buggy.cpp</span><button class="copy" type="button">复制</button></figcaption>
+            <pre><code>#include &lt;iostream&gt;
+
+int main() {
+    int n;
+    std::cin &gt;&gt; n;
+    int result;
+    for (int i = 1; i &lt;= n; i++) {
+        result = result * i;
+    }
+    std::cout &lt;&lt; "result = " &lt;&lt; result &lt;&lt; std::endl;
+    return 0
+}</code></pre>
+          </figure>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <p><strong>问题清单</strong>：</p>
+            <ol>
+              <li><code>int n;</code> 未初始化就 <code>cin &gt;&gt; n</code> —— 这一条其实无害（cin 会覆盖），但习惯上应写 <code>int n = 0;</code>。</li>
+              <li><code>int result;</code> <strong>没有初始化为 1</strong> —— 致命错误，累乘的初值必须是 1。用 <code>-Wall</code> 会警告「may be used uninitialized」。</li>
+              <li><code>int</code> 存不下 13 以上的阶乘（13! ≈ 62 亿，超过 21 亿）—— 应该用 <code>long long</code>；20 以上连 <code>long long</code> 也不够，需要高精度。</li>
+              <li>第 12 行 <code>return 0</code> <strong>少分号</strong>，编译直接失败。</li>
+            </ol>
+            <p>修好的版本：</p>
+            <figure class="code">
+              <figcaption><span class="code-file">fixed.cpp</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>#include &lt;iostream&gt;
+
+int main() {
+    int n = 0;
+    std::cin &gt;&gt; n;
+
+    long long result = 1;
+    for (int i = 2; i &lt;= n; ++i) {
+        result *= i;
+    }
+    std::cout &lt;&lt; "result = " &lt;&lt; result &lt;&lt; "\n";
+    return 0;
+}</code></pre>
+            </figure>
+            <p><strong>这道题的意义</strong>：C++ 里 80% 的 bug 是这四类——未初始化、溢出、少符号、初值错。养成「<code>-Wall</code> + 初始化 + 想清楚初值」的习惯，能消灭大部分问题。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="exercise">
+        <div class="ex-head"><span class="lv hard">较难</span>第 10 题：不用下标也能写的求和</div>
+        <div class="ex-body">
+          <p>读入若干整数（数量不定，以 EOF 结束），计算所有正数的和与负数的和（负数输出绝对值），并统计零的个数。</p>
+          <p>提示：<code>std::cin &gt;&gt; x</code> 在读取失败（比如输入结束）时返回 <code>false</code>，所以可以写 <code>while (std::cin &gt;&gt; x)</code>。</p>
+          <details class="answer">
+            <summary>查看答案</summary>
+            <figure class="code">
+              <figcaption><span class="code-file">ex10.cpp</span><button class="copy" type="button">复制</button></figcaption>
+              <pre><code>#include &lt;iostream&gt;
+
+int main() {
+    long long pos_sum = 0;
+    long long neg_sum = 0;
+    int zero_count = 0;
+
+    int x = 0;
+    while (std::cin &gt;&gt; x) {          // 读到 EOF 或非法输入时循环结束
+        if (x &gt; 0) {
+            pos_sum += x;
+        } else if (x &lt; 0) {
+            neg_sum += -static_cast&lt;long long&gt;(x);   // 取绝对值，防止 INT_MIN 溢出
+        } else {
+            ++zero_count;
+        }
+    }
+
+    std::cout &lt;&lt; "positive = " &lt;&lt; pos_sum &lt;&lt; "\n";
+    std::cout &lt;&lt; "negative = " &lt;&lt; neg_sum &lt;&lt; "\n";
+    std::cout &lt;&lt; "zeros    = " &lt;&lt; zero_count &lt;&lt; "\n";
+    return 0;
+}</code></pre>
+            </figure>
+            <p><strong>考点</strong>：① <code>while (std::cin &gt;&gt; x)</code> 是读取不定长输入的标准写法；② <code>-x</code> 当 x 是 <code>INT_MIN</code>（-2147483648）时取反会溢出，所以先转成 <code>long long</code> 再取负。</p>
+            <p>在 PowerShell 里测试不定长输入：先手动输入几个数，然后按 <code>Ctrl+Z</code> 再回车表示 EOF。</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="note">
+        <div class="hd">本章通过标准</div>
+        <p>不看任何资料，20 分钟内独立写出第 4 题和第 7 题，且首次编译就零警告通过。<br>
+        另外能口头回答：<code>int a = 3.99</code> 和 <code>int a{3.99}</code> 有什么区别？<code>const</code> 和 <code>constexpr</code> 差在哪？遍历容器为什么用 <code>const auto&amp;</code>？</p>
+      </div>
+
+      <div class="pager">
+        <a href="./index.html">
+          <span class="dir">← 返回</span>
+          <span class="ttl">首页 · 环境与学习地图</span>
+        </a>
+        <a class="next" href="./ch02-functions.html">
+          <span class="dir">下一章 →</span>
+          <span class="ttl">第 2 章 · 函数与引用</span>
+        </a>
+      </div>
+    </section>
+
+  </main>
+</div>
+
+<footer class="page-foot">
+  C++ 快速入门 · 第 1 章 · 配套源码 <code>code/ch01_basics.cpp</code>
+</footer>
+
+<script src="./assets/app.js"></script>
+</body>
+</html>
