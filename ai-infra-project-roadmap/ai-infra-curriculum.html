@@ -368,6 +368,7 @@
       <span class="chip">硬件起点 <strong>RTX 4050 6GB</strong></span>
       <span class="chip">模块 <strong>M0 – M9</strong></span>
       <span class="chip">语言 <strong>Python / CUDA / YAML</strong></span>
+      <span class="chip">多模态 <strong>专题 MM1–MM8</strong></span>
       <span class="chip">每步都有 <strong>预期输出</strong></span>
     </div>
   </header>
@@ -408,6 +409,7 @@
       <a href="#m16">M16 · 迷你预训练</a>
       <a href="#branch">支线 · Agent 与 RL</a>
       <a href="#frontier">专题 F · 前沿原理小实验</a>
+      <a href="#mm">专题 MM · 多模态 VLM</a>
       <a href="#capstone">总项目 · 串起来</a>
       <a href="#debug">排错手册</a>
       <a href="#kpi">知识点总索引</a>
@@ -6308,6 +6310,492 @@ print("文本向量:", tuple(out.text_embeds.shape))</code></pre>
         <div class="callout"><h4>这四个实验的共同点</h4><p>都不训练、不追求效果，只让你对一个"听说过很多次的名词"建立具体印象。看懂了再去读论文，效率会高很多；反过来先读论文，很容易停在名词层面。</p></div>
       </section>
 
+      <!-- ===================== 专题 MM：多模态 VLM ===================== -->
+      <section id="mm">
+        <div class="module-head">
+          <span class="module-tag">专题 MM1–MM8 · 接在 M4/M5 之后</span>
+          <h2>多模态（VLM）：图片怎么变成 token，又怎么在 6GB 上服务</h2>
+          <p>多模态不是新模型，而是给 LLM 多接了一路「视觉 token」。这一专题只做一件事：把 VLM 的完整数据链路走通——从图片 patch 化、跑通 Qwen2-VL-2B、算清视觉 token 的显存账，到用 vLLM 起服务、做一次最小多模态 SFT、搭预处理流水线和评测。</p>
+        </div>
+
+        <div class="callout"><h4>先分清三条多模态路线</h4>
+          <p><strong>① VLM 图文理解</strong>（LLaVA / Qwen2-VL / InternVL）：图片进 ViT → projector → 视觉 token 拼进 LLM 序列。本专题主线，和你的 Qwen 路线最贴。<br>
+          <strong>② 图像/视频生成</strong>（扩散模型 DiT / UNet）：输入是噪声，输出是像素；优化重点在采样步数、量化和算子，属于另一条线，等学完扩散再看。<br>
+          <strong>③ Omni / 语音</strong>：音频编码器 + LLM + TTS，概念上先了解即可。</p>
+        </div>
+
+        <div class="callout warn"><h4>6GB 上的现实</h4><p>Qwen2-VL-2B 用 bf16 加载权重约 4.4GB，留给 KV Cache 与激活的空间只有 1.5GB 左右。所以本专题所有代码都用<strong>小图 + 小输出</strong>：<code>max_pixels=448×448</code>、<code>max_new_tokens≤64</code>、<code>max_num_seqs≤4</code>。真 OOM 时按顺序降：先压 <code>max_pixels</code>，再降 <code>max_tokens</code>，最后换更小的模型（SmolVLM-500M / SmolVLM-256M）。</p></div>
+
+        <h3 id="mm1">MM1 · 一张图怎么变成 token：手写 patch 化</h3>
+        <p><strong>目标：</strong>不加载任何模型，用 NumPy 手写 ViT 的 patch 切分，算出「一张图到底是多少个 token」。</p>
+        <div class="kp">
+<div class="kp-head"><span>多模态 · 代码 1</span><span>知识点</span></div>
+<div class="kp-row"><span class="kp-k">代码</span><span class="kp-v">PIL 图像 · NumPy 归一化 · patchify · reshape · 2×2 merge</span></div>
+<div class="kp-row"><span class="kp-k">训练</span><span class="kp-v">视觉 token 化 · 分辨率与 token 数</span></div>
+<div class="kp-row"><span class="kp-k">部署</span><span class="kp-v">输入尺寸约束 · 预处理内存</span></div>
+</div>
+<pre><code>import numpy as np
+from PIL import Image, ImageDraw
+
+MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32)
+STD = np.array([0.229, 0.224, 0.225], dtype=np.float32)
+
+
+def make_image(h=448, w=448):
+    img = Image.new("RGB", (w, h), (235, 240, 245))
+    d = ImageDraw.Draw(img)
+    d.ellipse((w // 3, h // 3, 2 * w // 3, 2 * h // 3), fill=(220, 40, 40))
+    d.rectangle((w // 8, h // 8, w // 4, h // 4), fill=(30, 160, 80))
+    return img
+
+
+def patchify(img, patch=14, merge=2):
+    arr = np.asarray(img, dtype=np.float32) / 255.0       # (H, W, 3)
+    arr = (arr - MEAN) / STD                              # 标准化
+    H, W, C = arr.shape
+    gh, gw = H // patch, W // patch                       # 网格数
+    # 把图切成 (gh, gw) 个 patch，每个 patch 展开成 14*14*3 向量
+    patches = arr[:gh * patch, :gw * patch].reshape(gh, patch, gw, patch, C)
+    patches = patches.transpose(0, 2, 1, 3, 4).reshape(gh * gw, patch * patch * C)
+    tokens = (gh // merge) * (gw // merge)                # projector 合并后
+    return patches, tokens
+
+
+for size in (224, 448, 896):
+    img = make_image(size, size)
+    patches, tokens = patchify(img)
+    print(f"{size:4d}x{size:<4d} 像素={size * size:7d}  patch 数={patches.shape[0]:4d}  "
+          f"merge 后视觉 token={tokens:4d}  每个 patch 维度={patches.shape[1]}")
+
+print("对照：同样一块 448x448 的中文文本区域，大约 300–500 token")</code></pre>
+        <div class="expect"><strong>预期：</strong>224×224 → 256 个 patch、合并后 64 个视觉 token；448×448 → 1024 → 256；896×896 → 4096 → 1024。<br><strong>规律：</strong>像素翻倍，视觉 token 数呈<strong>平方级</strong>增长。这就是下一节要算的 token 账的根源，也是为什么多模态推理的第一条约束永远是「限制图片分辨率」。</div>
+
+        <h3 id="mm2">MM2 · 在 6GB 上跑通 Qwen2-VL-2B 多模态推理</h3>
+        <p><strong>目标：</strong>用 transformers 加载 Qwen2-VL-2B，吃一张图 + 一句问话，输出回答；同时把<strong>视觉 token 数、输出 token 数、耗时、峰值显存</strong>都打出来，建立第一份基线。</p>
+        <div class="kp">
+<div class="kp-head"><span>多模态 · 代码 2</span><span>知识点</span></div>
+<div class="kp-row"><span class="kp-k">代码</span><span class="kp-v">AutoProcessor · apply_chat_template · 多模态 messages · image_grid_thw · generate · 显存统计</span></div>
+<div class="kp-row"><span class="kp-k">训练</span><span class="kp-v">图文对话模板 · 视觉 token 注入</span></div>
+<div class="kp-row"><span class="kp-k">部署</span><span class="kp-v">6GB 显存预算 · max_pixels 限制 · OOM 降级</span></div>
+</div>
+<pre><code>import time
+import torch
+from PIL import Image, ImageDraw
+from transformers import AutoProcessor, Qwen2VLForConditionalGeneration
+
+MODEL_ID = "Qwen/Qwen2-VL-2B-Instruct"
+# 生产环境请用 revision="&lt;commit&gt;" 锁定版本；本地学习先用模型名
+MIN_PIXELS = 28 * 28
+MAX_PIXELS = 448 * 448          # 约 448x448，6GB 上最稳的上限
+
+processor = AutoProcessor.from_pretrained(
+    MODEL_ID, min_pixels=MIN_PIXELS, max_pixels=MAX_PIXELS)
+model = Qwen2VLForConditionalGeneration.from_pretrained(
+    MODEL_ID, torch_dtype=torch.bfloat16, device_map="cuda").eval()
+
+
+def make_image():
+    img = Image.new("RGB", (640, 480), (240, 244, 248))
+    d = ImageDraw.Draw(img)
+    d.rectangle((40, 40, 240, 240), fill=(200, 30, 30))
+    d.ellipse((300, 180, 520, 400), fill=(30, 120, 220))
+    return img
+
+
+image = make_image()
+messages = [{
+    "role": "user",
+    "content": [
+        {"type": "image"},
+        {"type": "text", "text": "用中文简单描述这张图里的形状和颜色。"},
+    ],
+}]
+prompt = processor.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
+inputs = processor(text=[prompt], images=[image], return_tensors="pt").to("cuda")
+
+# 视觉 token 数 = 网格体积 / merge_size^2
+grid = inputs["image_grid_thw"][0].tolist()           # [t, h, w]
+merge = processor.image_processor.merge_size
+image_tokens = int(grid[0] * grid[1] * grid[2] // (merge ** 2))
+print("输入序列 token 总数:", inputs["input_ids"].shape[1])
+print("其中视觉 token:", image_tokens, "  图像网格:", grid)
+
+with torch.no_grad():
+    torch.cuda.synchronize()
+    t0 = time.perf_counter()
+    out = model.generate(**inputs, max_new_tokens=48, do_sample=False)
+    torch.cuda.synchronize()
+    dt = time.perf_counter() - t0
+
+new_tokens = out[0][inputs["input_ids"].shape[1]:]
+n_out = new_tokens.shape[0]
+print("输出 token 数:", n_out, " 生成耗时: %.2fs" % dt)
+print("平均每输出 token: %.1f ms" % (dt / max(n_out, 1) * 1000))
+print("峰值显存: %.2f GB" % (torch.cuda.max_memory_allocated() / 1e9))
+print("回答:", processor.decode(new_tokens, skip_special_tokens=True))</code></pre>
+        <div class="expect"><strong>预期：</strong>峰值显存约 4.6–5.3GB；视觉 token 数百个（取决于处理器把 640×480 缩到 <code>max_pixels</code> 以内后的网格）；输出一句中文描述，能提到红色方块/矩形和蓝色圆形。<br><strong>这里量的是端到端吞吐：</strong>「总耗时 / 输出 token 数」只适合横向对比不同分辨率，真正的 TTFT/TPOT 要在 MM5 用流式接口测。<br><strong>OOM 降级顺序：</strong>① 降 <code>MAX_PIXELS</code>（例如 336×336）→ ② 降 <code>max_new_tokens</code> → ③ 换 SmolVLM-500M。</div>
+        <div class="callout"><h4>为什么不是 <code>model.generate(prompt_str)</code></h4><p>多模态必须让 processor 同时处理文本和图片：<code>apply_chat_template</code> 负责插入对话格式和 <code>&lt;|vision_start|&gt;</code> 之类的特殊标记，<code>processor(images=...)</code> 负责把图片变成 <code>pixel_values</code> 并告诉模型每张图是多少个网格。手工拼字符串会漏掉图像占位，模型就会「看不见图」。</p></div>
+
+        <h3 id="mm3">MM3 · 多模态 token 账本：图片吃掉了多少 KV Cache</h3>
+        <p><strong>目标：</strong>从模型 config 读维数，算清「每个 token 的 KV Cache 占用」，再扫描不同分辨率，回答一个问题：<strong>一张图会挤掉多少上下文预算？</strong></p>
+        <div class="kp">
+<div class="kp-head"><span>多模态 · 代码 3</span><span>知识点</span></div>
+<div class="kp-row"><span class="kp-k">代码</span><span class="kp-v">AutoConfig · KV Cache 字节估算 · 分辨率扫描</span></div>
+<div class="kp-row"><span class="kp-k">训练</span><span class="kp-v">视觉 token 预算 · 上下文分配</span></div>
+<div class="kp-row"><span class="kp-k">部署</span><span class="kp-v">KV Cache 显存账 · 并发与最大长度</span></div>
+</div>
+<pre><code>from transformers import AutoConfig
+
+MODEL_ID = "Qwen/Qwen2-VL-2B-Instruct"
+cfg = AutoConfig.from_pretrained(MODEL_ID)
+
+heads = cfg.num_attention_heads
+kv_heads = getattr(cfg, "num_key_value_heads", heads)      # GQA 时 KV 头更少
+head_dim = getattr(cfg, "head_dim", cfg.hidden_size // heads)
+layers = cfg.num_hidden_layers
+bytes_per_elem = 2                                         # bf16
+
+# 每个 token 的 KV Cache：K、V 各一份 × 每层 × kv 头 × head_dim × 字节
+kv_per_token = 2 * layers * kv_heads * head_dim * bytes_per_elem
+
+print(f"hidden={cfg.hidden_size} heads={heads} kv_heads={kv_heads} "
+      f"head_dim={head_dim} layers={layers}")
+print(f"每 token KV Cache: {kv_per_token / 1024:.1f} KB")
+
+TEXT_TOKENS = 64 + 128      # 提示词 + 预期输出（估算）
+MAX_LEN = 2048
+MAX_SEQS = 4
+
+print("\n分辨率 -> 视觉 token -> 单请求总 token -> 是否放得进 max_model_len")
+for size in (224, 448, 672, 896):
+    vt = (size // 28) ** 2                 # patch 14，merge 2x2
+    total = vt + TEXT_TOKENS
+    print(f"  {size:3d}x{size:<3d}  {vt:4d}  {total:5d}  "
+          f"{'OK' if total &lt;= MAX_LEN else '超长'}")
+
+print(f"\n{MAX_LEN} token 单请求 KV ≈ {MAX_LEN * kv_per_token / 1024 / 1024:.1f} MB")
+print(f"{MAX_SEQS} 并发 KV ≈ {MAX_SEQS * MAX_LEN * kv_per_token / 1024 / 1024:.1f} MB")</code></pre>
+        <div class="expect"><strong>预期：</strong>Qwen2-VL-2B 每 token KV 约 28KB（GQA 2 个 KV 头，bf16）；2048 token 单请求约 56MB，4 并发约 224MB。<br><strong>和纯文本对比：</strong>一条 100 token 的纯文本请求只占约 2.8MB KV；同样「长度」下带 256 个视觉 token 的请求，KV 和 prefill 计算量都直接翻几倍。<br><strong>直接结论：</strong>多模态服务的并发数通常要比纯文本砍半；<code>max_model_len</code> 要给「视觉 token + 文本 + 输出」都留位置。正式部署前，用这张表先算账再配参数。</div>
+
+        <h3 id="mm4">MM4 · 用 vLLM 启动多模态服务</h3>
+        <p><strong>目标：</strong>把 MM2 的「单次脚本」变成能并发调用、带 OpenAI 兼容接口的服务。</p>
+        <div class="kp">
+<div class="kp-head"><span>多模态 · 代码 4</span><span>知识点</span></div>
+<div class="kp-row"><span class="kp-k">代码</span><span class="kp-v">vllm serve CLI · 多模态模型加载</span></div>
+<div class="kp-row"><span class="kp-k">训练</span><span class="kp-v">—</span></div>
+<div class="kp-row"><span class="kp-k">部署</span><span class="kp-v">多模态服务 · 并发与长度限制 · OpenAI 兼容接口</span></div>
+</div>
+<pre><code># 6GB：2B bf16 权重约 4.4GB，剩下的给 KV Cache 与激活
+vllm serve Qwen/Qwen2-VL-2B-Instruct \
+  --served-model-name team-vl \
+  --max-model-len 2048 \
+  --max-num-seqs 4 \
+  --gpu-memory-utilization 0.88 \
+  --enforce-eager \
+  --port 8000</code></pre>
+        <div class="expect"><strong>预期：</strong>启动日志里能看到多模态 processor 加载、模型加载显存与 "Starting OpenAI-Compatible API Server"；<code>curl http://localhost:8000/health</code> 返回 200。<br><strong>参数随版本变化：</strong>限制每个请求最多几张图的参数在不同版本写作 <code>--limit-mm-per-prompt image=1</code> 或 JSON 形式，以 <code>vllm serve --help</code> 为准；但「一次只允许 1 张图」的思路一定要有，否则最坏情况显存会被大请求打穿。<br><strong>OOM 时：</strong>先降到 <code>--max-num-seqs 2</code>，再降到 <code>--max-model-len 1024</code>，或把 <code>--gpu-memory-utilization</code> 提到 0.9。</div>
+
+        <h3 id="mm5">MM5 · 客户端调用 + TTFT / TPOT 口径</h3>
+        <p><strong>目标：</strong>用 OpenAI 兼容客户端发一张 base64 图片，走流式接口测出 <strong>TTFT、TPOT、吞吐</strong>，并且必须拿到 <code>usage</code> 里的 token 用量——这是多模态压测的基准口径。</p>
+        <div class="kp">
+<div class="kp-head"><span>多模态 · 代码 5</span><span>知识点</span></div>
+<div class="kp-row"><span class="kp-k">代码</span><span class="kp-v">base64 data URL · 多模态 messages · 流式 SSE · 单调时钟 · usage</span></div>
+<div class="kp-row"><span class="kp-k">训练</span><span class="kp-v">输出 token 统计</span></div>
+<div class="kp-row"><span class="kp-k">部署</span><span class="kp-v">TTFT · TPOT · 吞吐口径 · 多模态压测</span></div>
+</div>
+<pre><code>import base64
+import io
+import time
+from PIL import Image, ImageDraw
+from openai import OpenAI
+
+client = OpenAI(base_url="http://localhost:8000/v1", api_key="not-needed")
+
+
+def image_data_url():
+    img = Image.new("RGB", (448, 448), (245, 245, 245))
+    d = ImageDraw.Draw(img)
+    d.rectangle((80, 80, 240, 240), fill=(210, 40, 40))
+    d.ellipse((260, 220, 420, 380), fill=(40, 110, 220))
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
+
+
+messages = [{
+    "role": "user",
+    "content": [
+        {"type": "image_url", "image_url": {"url": image_data_url()}},
+        {"type": "text", "text": "这张图里有哪些形状？分别是什么颜色？"},
+    ],
+}]
+
+t0 = time.perf_counter()
+t_first = None
+parts = []
+usage = None
+
+stream = client.chat.completions.create(
+    model="team-vl",
+    messages=messages,
+    max_tokens=64,
+    temperature=0.0,
+    stream=True,
+    stream_options={"include_usage": True},
+)
+for chunk in stream:
+    if chunk.choices and chunk.choices[0].delta.content:
+        if t_first is None:
+            t_first = time.perf_counter()
+        parts.append(chunk.choices[0].delta.content)
+    if chunk.usage:
+        usage = chunk.usage
+t_end = time.perf_counter()
+
+text = "".join(parts)
+ttft_ms = (t_first - t0) * 1000
+completion = usage.completion_tokens if usage else len(text)
+tpot_ms = (t_end - t_first) / max(completion - 1, 1) * 1000
+
+print("回答:", text)
+print(f"prompt_tokens={usage.prompt_tokens}  completion_tokens={usage.completion_tokens}")
+print(f"TTFT={ttft_ms:.0f} ms  TPOT={tpot_ms:.1f} ms/token  "
+      f"吞吐={completion / (t_end - t0):.1f} tok/s")</code></pre>
+        <div class="expect"><strong>预期：</strong>能打印出回答和三项指标；<code>prompt_tokens</code> 里包含视觉 token（明显大于纯文本长度）。<br><strong>解读：</strong>多模态的 TTFT 通常比纯文本高很多——图片要先过视觉编码器，再和文本一起 prefill；TPOT 则接近纯文本，因为生成阶段只有文本 token。<br><strong>压测时：</strong>单请求测不出吞吐，至少 4 并发跑 20 次取分位数，并分别记录带图/不带图，否则数字没法解释。</div>
+
+        <h3 id="mm6">MM6 · 多模态 SFT 最小闭环：冻结 ViT + LoRA</h3>
+        <p><strong>目标：</strong>造 2 条图文指令数据，冻结视觉塔，只给 LLM 侧挂 LoRA，跑通一次训练——重点不是训得好，而是把数据格式、processor、collator、Trainer 这条链路走通。</p>
+        <div class="kp">
+<div class="kp-head"><span>多模态 · 代码 6</span><span>知识点</span></div>
+<div class="kp-row"><span class="kp-k">代码</span><span class="kp-v">多模态 JSONL · apply_chat_template · processor 图像输入 · freeze 视觉塔 · LoRA · Trainer</span></div>
+<div class="kp-row"><span class="kp-k">训练</span><span class="kp-v">多模态 SFT · 梯度累积 · 梯度检查点 · 标签掩码</span></div>
+<div class="kp-row"><span class="kp-k">部署</span><span class="kp-v">adapter 保存与加载 · 图像尺寸限制</span></div>
+</div>
+<pre><code>import json
+from pathlib import Path
+from PIL import Image, ImageDraw
+import torch
+from torch.utils.data import Dataset
+from transformers import (AutoProcessor, Qwen2VLForConditionalGeneration,
+                          Trainer, TrainingArguments)
+from peft import LoraConfig, get_peft_model
+
+MODEL_ID = "Qwen/Qwen2-VL-2B-Instruct"
+DATA_DIR = Path("mm_data")
+
+
+def build_tiny_dataset():
+    img_dir = DATA_DIR / "images"
+    img_dir.mkdir(parents=True, exist_ok=True)
+    rows = []
+    for i, color in enumerate(["red", "blue"]):
+        img = Image.new("RGB", (336, 336), (245, 245, 245))
+        ImageDraw.Draw(img).ellipse((90, 90, 246, 246), fill=color)
+        path = img_dir / f"circle_{i}.png"
+        img.save(path)
+        cn = "红色" if color == "red" else "蓝色"
+        rows.append({
+            "image": str(path),
+            "conversations": [
+                {"role": "user", "content": "图里是什么形状？什么颜色？"},
+                {"role": "assistant", "content": f"是一个圆，颜色是{cn}。"},
+            ],
+        })
+    (DATA_DIR / "train.jsonl").write_text(
+        "\n".join(json.dumps(r, ensure_ascii=False) for r in rows), encoding="utf-8")
+    return rows
+
+
+processor = AutoProcessor.from_pretrained(
+    MODEL_ID, min_pixels=28 * 28, max_pixels=336 * 336)
+model = Qwen2VLForConditionalGeneration.from_pretrained(
+    MODEL_ID, torch_dtype=torch.bfloat16, device_map="cuda")
+model.config.use_cache = False
+
+# 冻结视觉塔，只训语言模型侧（省显存，也保护视觉表征）
+for name, p in model.named_parameters():
+    p.requires_grad = ("visual" not in name)
+
+lora_cfg = LoraConfig(
+    r=8, lora_alpha=16, lora_dropout=0.05,
+    target_modules=["q_proj", "k_proj", "v_proj", "o_proj",
+                    "gate_proj", "up_proj", "down_proj"],
+    task_type="CAUSAL_LM",
+)
+model = get_peft_model(model, lora_cfg)
+model.print_trainable_parameters()
+
+
+class VLMDataset(Dataset):
+    def __init__(self, rows):
+        self.rows = rows
+
+    def __len__(self):
+        return len(self.rows)
+
+    def __getitem__(self, i):
+        r = self.rows[i]
+        messages = [
+            {"role": "user", "content": [
+                {"type": "image"},
+                {"type": "text", "text": r["conversations"][0]["content"]}]},
+            {"role": "assistant", "content": [
+                {"type": "text", "text": r["conversations"][1]["content"]}]},
+        ]
+        text = processor.apply_chat_template(
+            messages, tokenize=False, add_generation_prompt=False)
+        image = Image.open(r["image"]).convert("RGB")
+        return {"text": text, "image": image}
+
+
+def collate(batch):
+    enc = processor(
+        text=[b["text"] for b in batch],
+        images=[b["image"] for b in batch],
+        return_tensors="pt", padding=True)
+    labels = enc["input_ids"].clone()
+    pad_id = processor.tokenizer.pad_token_id
+    if pad_id is not None:
+        labels[labels == pad_id] = -100
+    enc["labels"] = labels
+    return enc
+
+
+rows = build_tiny_dataset()
+trainer = Trainer(
+    model=model,
+    args=TrainingArguments(
+        output_dir="out/mm_lora",
+        per_device_train_batch_size=1,
+        gradient_accumulation_steps=4,
+        num_train_epochs=3,
+        learning_rate=1e-4,
+        logging_steps=1,
+        bf16=True,
+        gradient_checkpointing=True,
+        gradient_checkpointing_kwargs={"use_reentrant": False},
+        remove_unused_columns=False,
+        report_to="none",
+    ),
+    train_dataset=VLMDataset(rows),
+    data_collator=collate,
+)
+trainer.train()
+model.save_pretrained("out/mm_lora")
+processor.save_pretrained("out/mm_lora")
+print("adapter 已保存到 out/mm_lora")</code></pre>
+        <div class="expect"><strong>预期：</strong><code>print_trainable_parameters</code> 显示可训练参数只占很小比例；<code>trainer.train()</code> 能跑出 loss 并保存 adapter。加载时用 <code>PeftModel.from_pretrained(base_model, "out/mm_lora")</code>。<br><strong>6GB 上很紧：</strong>2B bf16 权重 + 激活基本贴着上限。先按代码里的 336×336 和梯度累积跑；还 OOM 就把 <code>max_pixels</code> 降到 <code>168×168</code>，或换 SmolVLM-500M 先把流程跑通。<br><strong>这版是教学最小闭环：</strong>标签只掩了 padding，生产里应只对 assistant 回答段计 loss，数据用 LLaVA 格式并接 TRL SFTTrainer。</div>
+
+        <h3 id="mm7">MM7 · 预处理瓶颈：CPU 解码和 resize 到底多慢</h3>
+        <p><strong>目标：</strong>实测一张 3000×2000 的 JPEG 解码 + resize + 归一化要多久，并验证「多线程/多进程流水线」能不能把这段 CPU 时间压下去。这是多模态服务里最常被忽略的瓶颈。</p>
+        <div class="kp">
+<div class="kp-head"><span>多模态 · 代码 7</span><span>知识点</span></div>
+<div class="kp-row"><span class="kp-k">代码</span><span class="kp-v">PIL decode · resize · NumPy 归一化 · ThreadPoolExecutor</span></div>
+<div class="kp-row"><span class="kp-k">训练</span><span class="kp-v">—</span></div>
+<div class="kp-row"><span class="kp-k">部署</span><span class="kp-v">预处理流水线 · CPU 瓶颈 · 与 GPU 计算重叠</span></div>
+</div>
+<pre><code>import io
+import time
+from concurrent.futures import ThreadPoolExecutor
+import numpy as np
+from PIL import Image, ImageDraw
+
+MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32)
+STD = np.array([0.229, 0.224, 0.225], dtype=np.float32)
+
+
+def make_big_jpeg(w=3000, h=2000):
+    img = Image.new("RGB", (w, h), (230, 235, 240))
+    d = ImageDraw.Draw(img)
+    for i in range(50):
+        d.rectangle((i * 50, i * 30, i * 50 + 400, i * 30 + 300),
+                    outline=(i * 5 % 255, 80, 160))
+    buf = io.BytesIO()
+    img.save(buf, format="JPEG", quality=90)
+    return buf.getvalue()
+
+
+jpeg_bytes = make_big_jpeg()
+print(f"原始 JPEG: {len(jpeg_bytes) / 1024:.0f} KB")
+
+
+def preprocess(raw, size=448):
+    img = Image.open(io.BytesIO(raw)).convert("RGB")
+    img = img.resize((size, size), Image.BILINEAR)
+    arr = np.asarray(img, dtype=np.float32) / 255.0
+    return (arr - MEAN) / STD
+
+
+t0 = time.perf_counter()
+for _ in range(10):
+    preprocess(jpeg_bytes)
+t_single = time.perf_counter() - t0
+print(f"单线程 10 张: {t_single * 1000:.0f} ms  ({t_single / 10 * 1000:.1f} ms/张)")
+
+t0 = time.perf_counter()
+with ThreadPoolExecutor(max_workers=4) as ex:
+    list(ex.map(preprocess, [jpeg_bytes] * 10))
+t_multi = time.perf_counter() - t0
+print(f"4 线程 10 张: {t_multi * 1000:.0f} ms  ({t_multi / 10 * 1000:.1f} ms/张)")
+print(f"加速 {t_single / t_multi:.2f}x")</code></pre>
+        <div class="expect"><strong>预期：</strong>单张 3000×2000 的 JPEG 解码+缩放通常在几十到一两百毫秒；4 线程通常能拿到 2–3 倍加速（PIL 解码会释放 GIL，但 NumPy 归一化仍占一部分）。<br><strong>结论：</strong>如果一张图 GPU 生成要 2 秒、预处理只要 50ms，看似不是问题；但并发一高、图片一多，CPU 预处理就会排队，GPU 反而空转。<strong>解法：</strong>把预处理放到 worker 进程/线程池里，和上一批的 GPU 推理重叠执行；或者在客户端先缩放好再上传。<br><strong>和纯文本对比：</strong>纯文本请求的预处理只是 tokenize（微秒级），多模态把它变成了毫秒到百毫秒级——这就是多模态服务必须单独设计预处理链路的原因。</div>
+
+        <h3 id="mm8">MM8 · 多模态评测：先有口径，再谈优化</h3>
+        <p><strong>目标：</strong>写一个最小评测循环：固定几张图和问题，调用 MM4 的服务，算「答案命中率」并同时记录 <code>prompt_tokens</code> 和端到端延迟。样本少没关系，重点是把评测脚本的结构搭出来。</p>
+        <div class="kp">
+<div class="kp-head"><span>多模态 · 代码 8</span><span>知识点</span></div>
+<div class="kp-row"><span class="kp-k">代码</span><span class="kp-v">文本归一化 · 包含匹配 · usage 统计 · 端到端计时</span></div>
+<div class="kp-row"><span class="kp-k">训练</span><span class="kp-v">VQA 评测口径 · 样本量与指标局限</span></div>
+<div class="kp-row"><span class="kp-k">部署</span><span class="kp-v">评测报告 · 延迟与 token 用量汇总</span></div>
+</div>
+<pre><code>import base64
+import re
+import time
+from pathlib import Path
+from openai import OpenAI
+
+client = OpenAI(base_url="http://localhost:8000/v1", api_key="not-needed")
+
+SAMPLES = [
+    {"image": "mm_data/images/circle_0.png", "question": "图里是什么形状？什么颜色？", "answer": "红色圆形"},
+    {"image": "mm_data/images/circle_1.png", "question": "图里是什么形状？什么颜色？", "answer": "蓝色圆形"},
+]
+
+
+def normalize(s: str) -&gt; str:
+    s = s.lower().strip()
+    return re.sub(r"[\s，。,.!?！？、：:；;\"'“”‘’]", "", s)
+
+
+def predict(image_path: str, question: str):
+    raw = Path(image_path).read_bytes()
+    url = "data:image/png;base64," + base64.b64encode(raw).decode()
+    t0 = time.perf_counter()
+    resp = client.chat.completions.create(
+        model="team-vl",
+        messages=[{"role": "user", "content": [
+            {"type": "image_url", "image_url": {"url": url}},
+            {"type": "text", "text": question}]}],
+        max_tokens=32, temperature=0.0,
+    )
+    dt = time.perf_counter() - t0
+    return resp.choices[0].message.content, resp.usage.prompt_tokens, dt
+
+
+hits = 0
+for s in SAMPLES:
+    pred, prompt_tokens, dt = predict(s["image"], s["question"])
+    ok = normalize(s["answer"]) in normalize(pred) or normalize(pred) in normalize(s["answer"])
+    hits += int(ok)
+    print(f"[{'PASS' if ok else 'FAIL'}] pred={pred!r} "
+          f"prompt_tokens={prompt_tokens}  {dt:.2f}s")
+
+print(f"命中率: {hits}/{len(SAMPLES)} = {hits / len(SAMPLES):.0%}")</code></pre>
+        <div class="expect"><strong>预期：</strong>能打印每条样本的预测、<code>prompt_tokens</code>（含视觉 token，通常几百）和耗时，以及最终命中率。<br><strong>这不是正式评测：</strong>2 条样本的命中率没有统计意义；真实评测用 VLMEvalKit / OpenCompass 跑 MMBench、OCRBench、DocVQA、ChartQA 等基准，开放式回答用 LLM-as-judge。这里的价值是<strong>把「正确率 + token 用量 + 延迟」三项放进同一张表</strong>——以后优化任何一项（改分辨率、换量化、加预处理流水线）都要回头对这张表。</div>
+
+        <div class="callout"><h4>多模态专题的收尾检查</h4><p>能回答这 5 个问题，说明你真的打通了：① 一张 448×448 的图是多少个视觉 token，怎么算出来的？② 为什么多模态服务的并发要开得比纯文本小？③ <code>apply_chat_template</code> 在多模态里多做了一件什么事？④ 视觉塔冻结之后，LoRA 训的是哪些层？⑤ 为什么多模态的 TTFT 恶化明显、TPOT 却基本不变？<br>如果有一题答不上来，回到对应的 MM 小节重跑一遍代码，比继续往前学更有效。</p></div>
+      </section>
+
       <section id="capstone">
         <div class="module-head">
           <span class="module-tag">总项目 · 学完所有模块后做</span>
@@ -6469,6 +6957,9 @@ if __name__ == "__main__":
             <tr><td>Triton 编译报错</td><td>BLOCK 不是 2 的幂、mask 没写</td><td>看错误里的 shape 信息</td><td>用 <code>next_power_of_2</code> 并加 mask</td></tr>
             <tr><td>nvcc 找不到</td><td>没装 CUDA toolkit</td><td><code>nvcc --version</code></td><td>先只做 Triton，或按 NVIDIA 官方仓库装匹配版本</td></tr>
             <tr><td>Docker 里看不到 GPU</td><td>没装 nvidia-container-toolkit</td><td><code>docker run --gpus all ... nvidia-smi</code></td><td>装 toolkit 并重启 docker</td></tr>
+            <tr><td>多模态 OOM（比纯文本更早炸）</td><td>图片分辨率太高、一次多图、视觉 token 挤爆上下文</td><td>打印 <code>image_grid_thw</code> 算视觉 token 数，对比 <code>max_model_len</code></td><td>限制 <code>max_pixels</code>、限制每请求图片数、降并发或上下文</td></tr>
+            <tr><td>模型「看不见图」或答非所问</td><td>没走 chat template / processor，漏了图像占位 token</td><td>看拼出来的 prompt 里有没有 vision 特殊标记</td><td>用 <code>apply_chat_template</code> + <code>processor(images=...)</code>，不要手工拼字符串</td></tr>
+            <tr><td>多模态 TTFT 特别高</td><td>视觉编码 + 长 prefill；或 CPU 图片预处理拖慢</td><td>分别计时预处理、视觉编码、prefill</td><td>降分辨率、预处理异步/多线程、限制单请求图片数</td></tr>
           </tbody>
         </table></div>
         <div class="callout"><h4>一条通用原则</h4><p>遇到问题先<strong>缩小范围</strong>：换成最小可复现的例子（更小的模型、更短的序列、更少的进程）。能在一个 20 行脚本里复现的问题，才有资格进入正式代码。</p></div>
@@ -6476,7 +6967,7 @@ if __name__ == "__main__":
 
       <section id="kpi">
         <h2><span class="sec-num">22</span>知识点总索引：一张表对应全部代码</h2>
-        <p>这张表由正文 142 张知识点卡自动汇总，编号与代码块一一对应。用法：先通读一遍知道全景，再回到对应模块动手；卡住时按知识点名称查文档，不要从头重读。</p>
+        <p>这张表由正文 150 张知识点卡自动汇总，编号与代码块一一对应。用法：先通读一遍知道全景，再回到对应模块动手；卡住时按知识点名称查文档，不要从头重读。</p>
         <div class="table-wrap"><table>
           <thead><tr><th>代码块</th><th>代码知识点</th><th>训练知识点</th><th>部署知识点</th></tr></thead>
           <tbody>
@@ -6620,6 +7111,14 @@ if __name__ == "__main__":
             <tr><td><code>前沿 · 代码 2</code></td><td>float8_e4m3fn · 类型转换 · 相对误差</td><td>—</td><td>低精度存储</td></tr>
             <tr><td><code>前沿 · 代码 3</code></td><td>rope_scaling · 位置插值 · loss 对比</td><td>长上下文外推</td><td>—</td></tr>
             <tr><td><code>前沿 · 代码 4</code></td><td>CLIP · 图文向量 · 相似度</td><td>跨模态对齐</td><td>—</td></tr>
+            <tr><td><code>多模态 · 代码 1</code></td><td>PIL 图像 · NumPy 归一化 · patchify · reshape · 2×2 merge</td><td>视觉 token 化 · 分辨率与 token 数</td><td>输入尺寸约束 · 预处理内存</td></tr>
+            <tr><td><code>多模态 · 代码 2</code></td><td>AutoProcessor · apply_chat_template · 多模态 messages · image_grid_thw · generate · 显存统计</td><td>图文对话模板 · 视觉 token 注入</td><td>6GB 显存预算 · max_pixels 限制 · OOM 降级</td></tr>
+            <tr><td><code>多模态 · 代码 3</code></td><td>AutoConfig · KV Cache 字节估算 · 分辨率扫描</td><td>视觉 token 预算 · 上下文分配</td><td>KV Cache 显存账 · 并发与最大长度</td></tr>
+            <tr><td><code>多模态 · 代码 4</code></td><td>vllm serve CLI · 多模态模型加载</td><td>—</td><td>多模态服务 · 并发与长度限制 · OpenAI 兼容接口</td></tr>
+            <tr><td><code>多模态 · 代码 5</code></td><td>base64 data URL · 多模态 messages · 流式 SSE · 单调时钟 · usage</td><td>输出 token 统计</td><td>TTFT · TPOT · 吞吐口径 · 多模态压测</td></tr>
+            <tr><td><code>多模态 · 代码 6</code></td><td>多模态 JSONL · apply_chat_template · processor 图像输入 · freeze 视觉塔 · LoRA · Trainer</td><td>多模态 SFT · 梯度累积 · 梯度检查点 · 标签掩码</td><td>adapter 保存与加载 · 图像尺寸限制</td></tr>
+            <tr><td><code>多模态 · 代码 7</code></td><td>PIL decode · resize · NumPy 归一化 · ThreadPoolExecutor</td><td>—</td><td>预处理流水线 · CPU 瓶颈 · 与 GPU 计算重叠</td></tr>
+            <tr><td><code>多模态 · 代码 8</code></td><td>文本归一化 · 包含匹配 · usage 统计 · 端到端计时</td><td>VQA 评测口径 · 样本量与指标局限</td><td>评测报告 · 延迟与 token 用量汇总</td></tr>
             <tr><td><code>总项目 · 代码 1</code></td><td>置信度路由 · 条件采样 · 多数投票 · 成本控制</td><td>推理增强策略</td><td>—</td></tr>
             <tr><td><code>总项目 · 代码 2</code></td><td>vLLM LoRA 服务 · adapter 挂载 · 多模型名</td><td>—</td><td>服务部署</td></tr>
           </tbody>
@@ -6654,6 +7153,11 @@ if __name__ == "__main__":
       <li><strong>M8</strong> · Kueue（队列与配额准入）→ <a href="https://kueue.sigs.k8s.io/" target="_blank" rel="noopener">https://kueue.sigs.k8s.io/</a></li>
       <li><strong>M8</strong> · Prometheus 指标类型 → <a href="https://prometheus.io/docs/concepts/metric_types/" target="_blank" rel="noopener">https://prometheus.io/docs/concepts/metric_types/</a></li>
       <li><strong>M8</strong> · NVIDIA DCGM Exporter → <a href="https://github.com/NVIDIA/dcgm-exporter" target="_blank" rel="noopener">https://github.com/NVIDIA/dcgm-exporter</a></li>
+      <li><strong>MM</strong> · Qwen2-VL 官方仓库（模型与 processor 用法）→ <a href="https://github.com/QwenLM/Qwen2-VL" target="_blank" rel="noopener">https://github.com/QwenLM/Qwen2-VL</a></li>
+      <li><strong>MM</strong> · Qwen2.5-VL 官方仓库 → <a href="https://github.com/QwenLM/Qwen2.5-VL" target="_blank" rel="noopener">https://github.com/QwenLM/Qwen2.5-VL</a></li>
+      <li><strong>MM</strong> · LLaVA：图文指令微调参考实现 → <a href="https://github.com/haotian-liu/LLaVA" target="_blank" rel="noopener">https://github.com/haotian-liu/LLaVA</a></li>
+      <li><strong>MM</strong> · vLLM 多模态输入文档 → <a href="https://docs.vllm.ai/en/latest/features/multimodal_inputs.html" target="_blank" rel="noopener">https://docs.vllm.ai/en/latest/features/multimodal_inputs.html</a></li>
+      <li><strong>MM</strong> · VLMEvalKit：多模态评测工具 → <a href="https://github.com/open-compass/VLMEvalKit" target="_blank" rel="noopener">https://github.com/open-compass/VLMEvalKit</a></li>
     </ol>
   </footer>
 
